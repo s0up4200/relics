@@ -1,4 +1,5 @@
 pub mod accounts;
+pub mod allocator;
 pub mod api;
 pub mod artwork;
 pub mod assets;
