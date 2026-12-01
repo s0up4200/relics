@@ -24,6 +24,7 @@ pub struct PlayItem {
     pub file_id: Option<String>,
     /// Start at this source position, for a version switch. It wins over `start_over`.
     start: Option<f64>,
+    resume: Option<f64>,
     /// The id of the server shuffle that picked the Item, and the title of its next pick when it has one.
     pub(crate) shuffle: Option<(String, Option<String>)>,
 }
@@ -33,14 +34,16 @@ impl From<&wire::CatalogItem> for PlayItem {
     fn from(item: &wire::CatalogItem) -> Self {
         let content_id = item.play_content_id.clone().unwrap_or_else(|| item.content_id.clone());
         let season = item.series_id.clone().zip(item.season_number);
+        let plays_itself = content_id == item.content_id;
         Self {
-            find_season: season.is_none() && content_id != item.content_id,
+            find_season: season.is_none() && !plays_itself,
             content_id,
             runtime: item.duration_seconds.or(item.runtime.map(|minutes| minutes as f64 * 60.0)),
             season,
             start_over: false,
             file_id: None,
             start: None,
+            resume: saved(item.position_seconds).filter(|_| plays_itself),
             shuffle: None,
         }
     }
@@ -58,6 +61,7 @@ impl From<&wire::CatalogItemDetail> for PlayItem {
                 start_over: false,
                 file_id: None,
                 start: None,
+                resume: None,
                 shuffle: None,
             },
             _ => Self {
@@ -68,6 +72,7 @@ impl From<&wire::CatalogItemDetail> for PlayItem {
                 start_over: false,
                 file_id: None,
                 start: None,
+                resume: saved(item.user_data.as_ref().and_then(|data| data.position_seconds)),
                 shuffle: None,
             },
         }
@@ -84,6 +89,7 @@ impl PlayItem {
             start_over: false,
             file_id: None,
             start: None,
+            resume: saved(episode.user_data.and_then(|data| data.position_seconds)),
             shuffle: None,
         }
     }
@@ -98,8 +104,12 @@ impl PlayItem {
 
     /// Where playback starts: `None` resumes at the saved position.
     pub fn start_position(&self) -> Option<f64> {
-        self.start.or(self.start_over.then_some(0.))
+        self.start.or(self.start_over.then_some(0.)).or(self.resume)
     }
+}
+
+fn saved(position: Option<f64>) -> Option<f64> {
+    position.filter(|position| *position > 0.)
 }
 
 /// The title of the next Item on the Up Next card: `S1:E2 · Title` for an episode.
@@ -287,6 +297,50 @@ mod tests {
         );
         assert_eq!(item.start_position(), None, "the server resumes at the saved position");
         assert_eq!(PlayItem { start_over: true, ..item }.start_position(), Some(0.));
+    }
+
+    fn watch(position: f64) -> serde_json::Value {
+        serde_json::json!({"position_seconds": position, "played": true, "watched_count": 1, "unplayed_count": 0, "in_progress_count": 0})
+    }
+
+    #[test]
+    fn a_watched_movie_starts_at_its_saved_position_and_start_over_still_starts_at_zero() {
+        let rewatch = detail(serde_json::json!({"content_id": "movie:heat-1995", "user_data": watch(1558.4)}));
+        let item = PlayItem::from(&rewatch);
+        assert_eq!(item.start_position(), Some(1558.4));
+        assert_eq!(PlayItem { start_over: true, ..item }.start_position(), Some(0.));
+        let finished = detail(serde_json::json!({"content_id": "movie:heat-1995", "user_data": watch(0.)}));
+        assert_eq!(PlayItem::from(&finished).start_position(), None);
+    }
+
+    #[test]
+    fn an_episode_card_starts_at_its_saved_position() {
+        let page: serde_json::Value =
+            serde_json::from_str(include_str!("../../tests/fixtures/silo/list_season_episodes_ok.json")).unwrap();
+        let mut episode = page["items"][0].clone();
+        episode["user_data"] = watch(900.);
+        let item = PlayItem::episode("series:severance".into(), serde_json::from_value(episode).unwrap());
+        assert_eq!(item.start_position(), Some(900.));
+    }
+
+    #[test]
+    fn a_continue_watching_card_starts_at_its_position_and_a_series_card_leaves_it_to_the_server() {
+        let page: serde_json::Value =
+            serde_json::from_str(include_str!("../../tests/fixtures/silo/query_catalog_items_ok.json")).unwrap();
+        let mut card = page["items"][0].clone();
+        card["position_seconds"] = 600.0.into();
+        let movie: wire::CatalogItem = serde_json::from_value(card.clone()).unwrap();
+        assert_eq!(PlayItem::from(&movie).start_position(), Some(600.));
+        card["play_content_id"] = "episode:severance-s01e02".into();
+        let series: wire::CatalogItem = serde_json::from_value(card).unwrap();
+        assert_eq!(PlayItem::from(&series).start_position(), None);
+    }
+
+    #[test]
+    fn a_version_switch_starts_at_the_position_that_plays_not_the_saved_one() {
+        let rewatch = detail(serde_json::json!({"content_id": "movie:heat-1995", "user_data": watch(1558.4)}));
+        let item = PlayItem { start: Some(2000.), ..PlayItem::from(&rewatch) };
+        assert_eq!(item.start_position(), Some(2000.));
     }
 
     fn shuffle(next: usize) -> wire::Shuffle {

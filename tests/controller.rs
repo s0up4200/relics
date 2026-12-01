@@ -579,6 +579,17 @@ fn a_shuffle_advances_through_the_server_picks_until_still_watching_asks(cx: &mu
 }
 
 #[gpui::test]
+fn a_rewatch_asks_the_server_to_start_at_the_saved_position(cx: &mut TestAppContext) {
+    let rig = rig(cx);
+    let mut card = movies()[0].clone();
+    card["position_seconds"] = 1558.4.into();
+    card["user_state"] = json!({"played": true, "is_favorite": false, "in_watchlist": false});
+    rig.play(PlayItem::from(&serde_json::from_value::<wire::CatalogItem>(card).unwrap()), cx);
+    let start: Value = serde_json::from_str(&rig.server.requests("POST", "playback/start")[0].body).unwrap();
+    assert_eq!(start["start_position"].as_f64(), Some(1558.4));
+}
+
+#[gpui::test]
 fn a_version_switch_plays_the_other_file_at_the_position_with_the_track_choice_and_delay(cx: &mut TestAppContext) {
     let rig = rig(cx);
     rig.play(movie(), cx);
