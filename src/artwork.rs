@@ -25,7 +25,7 @@ use crate::api::Url;
 /// The most bytes that the files on disk can use.
 const DISK_LIMIT: u64 = 512 * 1024 * 1024;
 /// The most bytes that the decoded images in memory can use (4 bytes for each pixel).
-const MEMORY_LIMIT: usize = 64 * 1024 * 1024;
+const MEMORY_LIMIT: usize = 16 * 1024 * 1024;
 /// The most artwork downloads that run at the same time.
 const DOWNLOADS: usize = 6;
 /// The most revalidations that run at the same time. They have their own slots, so that they do not delay
