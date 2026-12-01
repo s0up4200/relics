@@ -1433,7 +1433,7 @@ fn detail_replacement_keeps_action_identity_when_play_becomes_resume(cx: &mut Te
     use relics::pages::freshness::Reload;
     let (_, cx, server, _, client) = rig(cx);
     let mut item: serde_json::Value = serde_json::from_str(&common::fixture("get_catalog_item_ok.json")).unwrap();
-    item["position_seconds"] = serde_json::Value::Null;
+    item["user_data"]["position_seconds"] = serde_json::Value::Null;
     set_reply(&server, "catalog/items/test-item?", item.clone());
     let detail =
         cx.update(|window, cx| cx.new(|cx| relics::detail::Detail::new(client, "test-item".into(), None, window, cx)));
@@ -1445,7 +1445,7 @@ fn detail_replacement_keeps_action_identity_when_play_becomes_resume(cx: &mut Te
             seen.lock().unwrap().push(event.0.start_over);
         })
     });
-    item["position_seconds"] = 20.into();
+    item["user_data"]["position_seconds"] = 20.into();
     set_reply(&server, "catalog/items/test-item?", item.clone());
     detail.update(cx, |page, cx| page.reload(0, cx));
     cx.run_until_parked();
@@ -1455,7 +1455,7 @@ fn detail_replacement_keeps_action_identity_when_play_becomes_resume(cx: &mut Te
             page.key(Key::Right, cx);
         }
     });
-    item["position_seconds"] = serde_json::Value::Null;
+    item["user_data"]["position_seconds"] = serde_json::Value::Null;
     set_reply(&server, "catalog/items/test-item?", item);
     detail.update(cx, |page, cx| page.reload(0, cx));
     cx.run_until_parked();
