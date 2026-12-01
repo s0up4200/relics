@@ -1515,7 +1515,7 @@ pub enum Action {
 /// The buttons of the hero. Start over shows only when Resume does, and Shuffle only on a series of 2 episodes or
 /// more. The 5 stars come last.
 pub fn actions(item: &wire::CatalogItemDetail, seasons: &[wire::Season]) -> Vec<Action> {
-    let resume = item.position_seconds.is_some_and(|position| position > 0.);
+    let resume = PlayItem::from(item).start_position().is_some();
     let mut actions = vec![Action::Play { resume }];
     if resume {
         actions.push(Action::StartOver);
@@ -1591,7 +1591,9 @@ pub fn apply_mark(
     };
     let mark_item = |item: &mut wire::CatalogItemDetail| {
         user_state(item).played = on;
-        item.position_seconds = None;
+        if let Some(data) = item.user_data.as_mut() {
+            data.position_seconds = None;
+        }
     };
     match mark {
         Mark::Item => {
@@ -2036,23 +2038,38 @@ mod tests {
     fn a_started_item_offers_resume_and_start_over() {
         let fresh = detail(json!({}));
         assert!(actions(&fresh, &[]).starts_with(&[Action::Play { resume: false }, Action::Watchlist]));
-        let started = detail(json!({"position_seconds": 600.0}));
+        let started = detail(json!({"user_data": started(600.0)}));
         assert!(actions(&started, &[]).starts_with(&[
             Action::Play { resume: true },
             Action::StartOver,
             Action::Watchlist
         ]));
+        let card_position_only = detail(json!({"position_seconds": 600.0}));
+        assert_eq!(actions(&card_position_only, &[])[0], Action::Play { resume: false });
     }
 
     #[test]
-    fn a_series_of_two_episodes_or_more_offers_shuffle_after_play_and_start_over() {
-        let series = detail(json!({"type": "series", "position_seconds": 600.0}));
+    fn a_watched_movie_with_a_saved_position_offers_resume() {
+        let rewatch = detail(json!({"user_data": started(1558.4)}));
+        assert!(rewatch.user_state.as_ref().unwrap().played);
+        assert_eq!(actions(&rewatch, &[])[..2], [Action::Play { resume: true }, Action::StartOver]);
+    }
+
+    #[test]
+    fn a_series_page_leaves_the_resume_point_of_its_next_episode_to_the_server() {
+        let series = detail(json!({"type": "series", "play_content_id": "e2", "user_data": started(600.0)}));
+        assert_eq!(actions(&series, &[])[0], Action::Play { resume: false });
+    }
+
+    fn started(position: f64) -> serde_json::Value {
+        json!({"position_seconds": position, "played": true, "watched_count": 1, "unplayed_count": 0, "in_progress_count": 0})
+    }
+
+    #[test]
+    fn a_series_of_two_episodes_or_more_offers_shuffle_after_play() {
+        let series = detail(json!({"type": "series"}));
         let two = [season(json!({"episode_count": 1})), season(json!({"episode_count": 1}))];
-        assert!(actions(&series, &two).starts_with(&[
-            Action::Play { resume: true },
-            Action::StartOver,
-            Action::Shuffle
-        ]));
+        assert!(actions(&series, &two).starts_with(&[Action::Play { resume: false }, Action::Shuffle]));
         assert_eq!(action_label(&series, Action::Shuffle), "Shuffle");
         assert!(!actions(&series, &two[..1]).contains(&Action::Shuffle));
         let movie = detail(json!({"type": "movie"}));
@@ -2592,7 +2609,8 @@ mod tests {
 
     #[test]
     fn a_mark_drops_the_resume_point_of_the_item() {
-        let mut item = detail(json!({"position_seconds": 600.0}));
+        let mut item = detail(json!({"user_data": started(600.0)}));
+        assert_eq!(actions(&item, &[])[0], Action::Play { resume: true });
         apply_mark(&mut item, &mut [], 0, &mut [], Mark::Item, false);
         assert_eq!(
             actions(&item, &[])[0],
