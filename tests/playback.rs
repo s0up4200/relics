@@ -5,7 +5,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use relics::api::types::{Decision, Marker, MarkerKind};
 use relics::playback::tracks::{self, Choice, Kind, Track};
 use relics::playback::{
-    Access, Command, Headers, Input, Operation, Quality, Replan, STILL_WATCHING_AFTER, Sample, Session,
+    Access, Command, Headers, Input, Operation, Quality, Replan, STILL_WATCHING_AFTER, Sample, Session, readahead,
 };
 use relics::settings::{IntroSkipMode, ServerSettings, SubtitleMode};
 use serde_json::Value;
@@ -1350,4 +1350,21 @@ fn a_reload_keeps_the_picked_tracks() {
         session.step(Input::Tracks(track_list(false)), at(6)),
         vec![Command::SelectAudio(2), Command::SelectSubtitle(Some(2))]
     );
+}
+
+#[test]
+fn mpv_reads_ahead_30_seconds_of_the_stream_between_32_and_150_mib() {
+    let readahead_at = |recipe: Value, source: Value| {
+        let path = format!("{}/tests/fixtures/silo/playback_start_opaque_ids.json", env!("CARGO_MANIFEST_DIR"));
+        let mut body: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        body["playback_plan"]["effective_recipe"]["bitrate_kbps"] = recipe;
+        body["playback_plan"]["source"]["bitrate_kbps"] = source;
+        readahead(&serde_json::from_value(body["playback_plan"].clone()).unwrap())
+    };
+    const MIB: u64 = 1024 * 1024;
+    assert_eq!(readahead_at(20_000.into(), 8_000.into()), 75_000_000);
+    assert_eq!(readahead_at(Value::Null, 20_000.into()), 75_000_000);
+    assert_eq!(readahead_at(8_000.into(), 8_000.into()), 32 * MIB);
+    assert_eq!(readahead_at(80_000.into(), 80_000.into()), 150 * MIB);
+    assert_eq!(readahead_at(Value::Null, Value::Null), 150 * MIB);
 }

@@ -20,7 +20,7 @@ use crate::home::Play;
 use crate::mpris::{self, Track};
 use crate::playback::playing::{Next, PlayItem, Playing, next_label};
 use crate::playback::tracks;
-use crate::playback::{Command, Input, Session};
+use crate::playback::{self, Command, Input, Session};
 use crate::settings::SubtitleAppearance;
 
 /// Starts a server shuffle of the scope `kind` and `id` (a Library, a collection of a Library, a series or a
@@ -99,6 +99,7 @@ pub trait Handle {
     fn set_sub_delay(&self, seconds: f64) -> anyhow::Result<()>;
     /// Draws the plain-text subtitles with `appearance`. Styled (ASS) subtitles keep their own styles.
     fn set_subtitle_appearance(&self, appearance: &SubtitleAppearance) -> anyhow::Result<()>;
+    fn set_readahead(&self, bytes: u64) -> anyhow::Result<()>;
 }
 
 /// The text of a playback error, for the Library window.
@@ -476,12 +477,18 @@ impl Controller {
             Command::Load { url, headers, start, aid } => {
                 // Each load applies the Subtitle appearance that the Playback session started with.
                 let appearance = self.playing.session().map(|session| session.subtitle_appearance().clone());
+                let readahead = self.playing.session().and_then(Session::plan).map(playback::readahead);
                 match self.open(cx) {
                     Ok(handle) => {
                         if let Some(appearance) = appearance
                             && let Err(err) = handle.set_subtitle_appearance(&appearance)
                         {
                             eprintln!("relics: cannot set the subtitle appearance: {err}");
+                        }
+                        if let Some(bytes) = readahead
+                            && let Err(err) = handle.set_readahead(bytes)
+                        {
+                            eprintln!("relics: cannot set the readahead: {err}");
                         }
                         if let Err(err) = handle.load(&url, &headers, start, aid) {
                             eprintln!("relics: mpv cannot play {url}: {err}");
