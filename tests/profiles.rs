@@ -46,7 +46,7 @@ fn a_profile_verification_required_asks_for_the_pin_and_sends_the_request_again(
         ("profiles", Some("pvt_fixture")) => ok("list_profiles_ok.json"),
         _ => problem(403, "profile_verification_required.json"),
     });
-    client.set_profile(Some("p-kid".into()));
+    let client = client.open_profile("p-kid".into(), None);
     let asked = Arc::new(Mutex::new(Vec::new()));
     let log = asked.clone();
     client.on_pin_required(move |profile_id| {
@@ -64,7 +64,7 @@ fn a_profile_verification_required_asks_for_the_pin_and_sends_the_request_again(
 #[test]
 fn a_cancelled_pin_entry_returns_the_error() {
     let (client, seen) = client(|_| problem(403, "profile_verification_required.json"));
-    client.set_profile(Some("p-kid".into()));
+    let client = client.open_profile("p-kid".into(), None);
     client.on_pin_required(|_| async { None }.boxed());
     let err = block_on(client.profiles()).err().unwrap();
     assert!(matches!(&err, Error::Problem(p) if p.code() == "profile_verification_required"), "{err:?}");
@@ -86,8 +86,7 @@ fn a_locked_reply_after_a_profile_switch_asks_for_no_pin() {
         }
         .boxed()
     });
-    let client = common::client(http, "https://silo.test/");
-    client.set_profile(Some("p-kid".into()));
+    let client = common::client(http, "https://silo.test/").open_profile("p-kid".into(), None);
     let asked = Arc::new(Mutex::new(Vec::new()));
     let log = asked.clone();
     client.on_pin_required(move |profile_id| {
@@ -97,7 +96,7 @@ fn a_locked_reply_after_a_profile_switch_asks_for_no_pin() {
     block_on(async {
         let mut profiles = Box::pin(client.profiles());
         assert!(futures::poll!(profiles.as_mut()).is_pending());
-        client.set_profile(Some("p-owner".into()));
+        let _owner = client.open_profile("p-owner".into(), None);
         finish.send(()).unwrap();
         assert!(profiles.await.is_err());
     });
@@ -109,7 +108,7 @@ fn a_request_that_waits_for_another_pin_entry_asks_for_no_pin_after_a_profile_sw
     use futures::channel::oneshot;
 
     let (client, _) = client(|_| problem(403, "profile_verification_required.json"));
-    client.set_profile(Some("p-kid".into()));
+    let client = client.open_profile("p-kid".into(), None);
     let (cancel, entry) = oneshot::channel::<Option<String>>();
     let entry = Mutex::new(Some(entry));
     let asked = Arc::new(Mutex::new(Vec::new()));
@@ -130,7 +129,7 @@ fn a_request_that_waits_for_another_pin_entry_asks_for_no_pin_after_a_profile_sw
         let mut second = Box::pin(client.profiles());
         assert!(futures::poll!(first.as_mut()).is_pending());
         assert!(futures::poll!(second.as_mut()).is_pending());
-        client.set_profile(Some("p-owner".into()));
+        let _owner = client.open_profile("p-owner".into(), None);
         drop(cancel);
         assert!(first.await.is_err());
         assert!(second.await.is_err());
@@ -141,14 +140,14 @@ fn a_request_that_waits_for_another_pin_entry_asks_for_no_pin_after_a_profile_sw
 #[test]
 fn the_saved_profile_token_goes_out_with_each_request() {
     let (client, seen) = client(|_| ok("list_profiles_ok.json"));
-    client.set_profile(Some("p-kid".into()));
-    client.set_profile_token(Some("pvt_saved".into()));
-    block_on(client.profiles()).unwrap();
-    client.set_profile(Some("p-owner".into()));
-    block_on(client.profiles()).unwrap();
+    let kid = client.open_profile("p-kid".into(), Some("pvt_saved".into()));
+    block_on(kid.profiles()).unwrap();
+    let owner = kid.open_profile("p-owner".into(), None);
+    block_on(owner.profiles()).unwrap();
+    block_on(kid.profiles()).unwrap();
     let tokens: Vec<_> =
         seen.lock().unwrap().iter().map(|req| req.header("X-Profile-Token").map(String::from)).collect();
-    assert_eq!(tokens, [Some("pvt_saved".into()), None], "a new Profile drops the token of the old one");
+    assert_eq!(tokens, [Some("pvt_saved".into()), None, Some("pvt_saved".into())], "each Profile has its own token");
 }
 
 #[test]

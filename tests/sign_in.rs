@@ -66,7 +66,7 @@ fn requests_carry_the_token_and_the_profile() {
     let client = signed_in(http, "acc");
     let profiles = block_on(client.profiles()).unwrap();
     assert_eq!(profiles[0].name, "Laura");
-    client.set_profile(Some(profiles[0].id.to_string()));
+    let client = client.open_profile(profiles[0].id.to_string(), None);
     block_on(client.home(|_| Rung::Small)).unwrap();
 
     let seen = seen.lock().unwrap();
@@ -180,8 +180,7 @@ fn home_follows_the_layout_order_and_marks_featured_and_view_all() {
         "home/sections/continue_watching/items?image_size=medium" => json(200, watching.to_string()),
         _ => reply(404, "text/plain", String::new()),
     });
-    let client = signed_in(http, "acc");
-    client.set_profile(Some("p-owner".into()));
+    let client = signed_in(http, "acc").open_profile("p-owner".into(), None);
     let size = |entry: &wire::SectionLayoutEntry| {
         if entry.section_type == "continue_watching" { Rung::Medium } else { Rung::Small }
     };
@@ -227,8 +226,7 @@ fn home_drops_a_section_with_no_items() {
         "home/sections?image_size=small" => json(200, sections.to_string()),
         _ => reply(404, "text/plain", String::new()),
     });
-    let client = signed_in(http, "acc");
-    client.set_profile(Some("p-owner".into()));
+    let client = signed_in(http, "acc").open_profile("p-owner".into(), None);
     let home = block_on(client.home(|_| Rung::Small)).unwrap();
     assert_eq!(home.iter().map(|s| s.title.as_str()).collect::<Vec<_>>(), ["Recently Added"]);
 }

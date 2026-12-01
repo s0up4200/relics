@@ -488,8 +488,13 @@ impl LibraryWindow {
         cx: &mut Context<Self>,
     ) {
         self.pin_wait = None;
-        client.set_profile(Some(profile.id.to_string()));
-        client.set_profile_token(token);
+        let client = if client.profile_id() == Some(&*profile.id) {
+            client.set_profile_token(token);
+            client
+        } else {
+            Arc::new(client.open_profile(profile.id.to_string(), token))
+        };
+        self.client = Some(client.clone());
         if let Some(account) = self.state.active_account_mut() {
             account.last_profile = Some(profile.id.to_string());
         }

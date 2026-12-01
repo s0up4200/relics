@@ -147,14 +147,13 @@ fn kept_progress_goes_only_to_its_profile() {
         }
     });
     block_on(client.start_playback("movie:heat-1995", None)).unwrap();
+    let kid = client.open_profile("p-kid".into(), None);
     down.store(true, Ordering::SeqCst);
     block_on(client.report_progress(SESSION, &Sample { sequence: 1, position: 60.0, paused: false })).ok();
     down.store(false, Ordering::SeqCst);
 
-    client.set_profile(Some("p-kid".into()));
-    block_on(client.sync_progress()).unwrap();
+    block_on(kid.sync_progress()).unwrap();
     assert!(!seen.lock().unwrap().iter().any(|s| s.path == "sync/progress"), "another Profile sends nothing");
-    client.set_profile(Some("p-owner".into()));
     block_on(client.sync_progress()).unwrap();
     assert!(seen.lock().unwrap().iter().any(|s| s.path == "sync/progress"));
 }

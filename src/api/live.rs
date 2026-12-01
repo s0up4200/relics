@@ -174,14 +174,13 @@ impl Client {
 
 /// Connects again and again while the Profile stays active and the stream lives.
 async fn run(client: Arc<Client>, changes: mpsc::UnboundedSender<LiveChange>) {
-    let profile = client.auth.lock().unwrap().profile_id.clone();
-    let Some(profile) = profile else {
+    let Some(profile) = client.profile_id().map(String::from) else {
         return;
     };
     // The app can have missed changes since the last socket: send Resync after the next connect.
     let mut missed = false;
     let mut failures = 0;
-    while client.auth.lock().unwrap().profile_id.as_deref() == Some(profile.as_str()) && !changes.is_closed() {
+    while client.is_active() && !changes.is_closed() {
         let started = Instant::now();
         let close = match connect(&client).await {
             Ok((socket, lifetime)) => {
@@ -222,7 +221,7 @@ async fn connect(client: &Client) -> anyhow::Result<(WebSocketStream<ConnectStre
 
 /// Opens the socket with `ticket`.
 async fn handshake(client: &Client, ticket: &str) -> anyhow::Result<WebSocketStream<ConnectStream>> {
-    let mut url = client.server.url.join("api/v2/events/ws")?;
+    let mut url = client.account.server.url.join("api/v2/events/ws")?;
     let stream = open(client, &url).await?;
     let scheme = if url.scheme() == "https" { "wss" } else { "ws" };
     url.set_scheme(scheme).map_err(|()| anyhow::anyhow!("no WebSocket URL for {url}"))?;
@@ -239,7 +238,7 @@ async fn handshake(client: &Client, ticket: &str) -> anyhow::Result<WebSocketStr
 async fn open(client: &Client, url: &Url) -> anyhow::Result<TcpStream> {
     let host = url.host_str().context("no host in the Server URL")?;
     let port = url.port_or_known_default().context("no port in the Server URL")?;
-    let proxy = client.http.proxy().and_then(|proxy| {
+    let proxy = client.account.http.proxy().and_then(|proxy| {
         let no = read_no_proxy_from_env().unwrap_or_default();
         Matcher::builder().all(proxy.to_string()).no(no).build().intercept(&url.as_str().parse().ok()?)
     });

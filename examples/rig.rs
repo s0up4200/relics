@@ -412,8 +412,7 @@ fn main() {
         relics::theme::keep_readable(cx);
         cx.set_http_client(http.clone());
         relics::artwork::install(http.clone(), dir.join("artwork"), cx);
-        let client = Arc::new(common::client(http, &root));
-        client.set_profile(Some(PROFILE.into()));
+        let client = Arc::new(common::client(http, &root).open_profile(PROFILE.into(), None));
         let profiles: relics::api::wire::ProfileCollection =
             serde_json::from_str(&common::fixture("list_profiles_ok.json")).unwrap();
         let mut state = State::fresh();

@@ -294,8 +294,7 @@ fn overlapping_loads(hold: &'static str) -> Log {
             Ok(common::json(reply.0, reply.1).unwrap())
         }) as futures::future::BoxFuture<'static, _>
     });
-    let client = common::client(http, "https://silo.test/");
-    client.set_profile(Some("p-owner".into()));
+    let client = common::client(http, "https://silo.test/").open_profile("p-owner".into(), None);
     block_on(async {
         let mut first = Box::pin(client.load_server_settings());
         assert!(futures::poll!(first.as_mut()).is_pending());
@@ -411,8 +410,9 @@ fn another_profile_starts_from_the_defaults() {
     let (client, _) = fake(json!({ "revision": 17, "items": [value("playback.subtitle_mode", json!("off"))] }));
     block_on(client.load_server_settings()).unwrap();
     assert_eq!(client.server_settings().subtitle_mode, SubtitleMode::Off);
-    client.set_profile(Some("p-kid".into()));
-    assert_eq!(client.server_settings(), ServerSettings::default());
+    let kid = client.open_profile("p-kid".into(), None);
+    assert_eq!(kid.server_settings(), ServerSettings::default());
+    assert_eq!(client.server_settings().subtitle_mode, SubtitleMode::Off);
 }
 
 #[test]
@@ -453,21 +453,21 @@ fn an_old_profiles_write_does_not_discard_the_new_profiles_settings() {
             Ok(common::json(200, body).unwrap())
         })
     });
-    let client = common::client(http, "https://silo.test/");
-    client.set_profile(Some("p-owner".into()));
+    let client = common::client(http, "https://silo.test/").open_profile("p-owner".into(), None);
     block_on(client.load_server_settings()).unwrap();
+    let kid = client.open_profile("p-kid".into(), None);
     block_on(async {
         let mut write = Box::pin(client.set_server_setting("playback.subtitle_mode", json!("off")));
         assert!(futures::poll!(write.as_mut()).is_pending());
-        client.set_profile(Some("p-kid".into()));
-        let mut read = Box::pin(client.load_server_settings());
+        let mut read = Box::pin(kid.load_server_settings());
         assert!(futures::poll!(read.as_mut()).is_pending());
         finish_write.send(()).unwrap();
         write.await.unwrap();
         finish_read.send(()).unwrap();
         read.await.unwrap();
     });
-    assert_eq!(client.server_settings().subtitle_mode, SubtitleMode::Always);
+    assert_eq!(kid.server_settings().subtitle_mode, SubtitleMode::Always);
+    assert_eq!(client.server_settings().subtitle_mode, SubtitleMode::Off);
 }
 
 /// A fake server at revision 17 that answers each write with `status`, and each delete with 204. The client has
@@ -572,7 +572,7 @@ fn a_device_row_that_is_already_gone_is_a_success() {
 }
 
 #[test]
-fn a_profile_switch_during_the_write_keeps_the_device_row_of_the_new_profile() {
+fn a_write_that_ends_after_a_profile_switch_deletes_only_the_device_row_of_its_profile() {
     use std::sync::{Arc, Mutex};
 
     use futures::channel::oneshot;
@@ -608,22 +608,22 @@ fn a_profile_switch_during_the_write_keeps_the_device_row_of_the_new_profile() {
             Box::pin(async move { Ok(common::json(200, body).unwrap()) })
         }
     });
-    let client = common::client(http, "https://silo.test/");
-    client.set_profile(Some("p-owner".into()));
+    let client = common::client(http, "https://silo.test/").open_profile("p-owner".into(), None);
     block_on(client.load_server_settings()).unwrap();
     block_on(async {
         let mut write = Box::pin(client.set_server_setting("playback.subtitle_mode", json!("always")));
         assert!(futures::poll!(write.as_mut()).is_pending());
-        client.set_profile(Some("p-kid".into()));
+        let _kid = client.open_profile("p-kid".into(), None);
         finish_write.send(()).unwrap();
         write.await.unwrap();
     });
-    let deletes = deletes.lock().unwrap();
-    assert!(deletes.is_empty(), "the write deleted a device row: {deletes:?}");
+    let deletes: Vec<_> =
+        deletes.lock().unwrap().iter().map(|id| id.as_ref().map(|id| id.to_str().unwrap().to_owned())).collect();
+    assert_eq!(deletes, [Some("p-owner".to_owned())]);
 }
 
 #[test]
-fn a_profile_switch_during_a_refresh_sends_no_retry_for_the_new_profile() {
+fn a_retry_after_a_profile_switch_goes_out_for_the_profile_of_the_request() {
     use std::sync::{Arc, Mutex};
 
     use futures::channel::oneshot;
@@ -663,18 +663,18 @@ fn a_profile_switch_during_a_refresh_sends_no_retry_for_the_new_profile() {
             Box::pin(async move { Ok(reply.unwrap()) })
         }
     });
-    let client = common::client(http, "https://silo.test/");
-    client.set_profile(Some("p-owner".into()));
+    let client = common::client(http, "https://silo.test/").open_profile("p-owner".into(), None);
     block_on(client.load_server_settings()).unwrap();
     block_on(async {
         let mut write = Box::pin(client.set_server_setting("playback.subtitle_mode", json!("always")));
         assert!(futures::poll!(write.as_mut()).is_pending());
-        client.set_profile(Some("p-kid".into()));
+        let _kid = client.open_profile("p-kid".into(), None);
         finish_refresh.send(()).unwrap();
         assert!(write.await.is_err());
     });
-    let deletes = deletes.lock().unwrap();
-    assert_eq!(deletes.len(), 1, "the retry went out for the new Profile: {deletes:?}");
+    let deletes: Vec<_> =
+        deletes.lock().unwrap().iter().map(|id| id.as_ref().map(|id| id.to_str().unwrap().to_owned())).collect();
+    assert_eq!(deletes, [Some("p-owner".to_owned()), Some("p-owner".to_owned())]);
 }
 
 #[test]
@@ -1132,8 +1132,7 @@ fn a_slow_subtitle_appearance_save_does_not_undo_a_newer_change(cx: &mut gpui::T
             }) as futures::future::BoxFuture<'static, _>
         }
     });
-    let client = Arc::new(common::client(http, "https://silo.test/"));
-    client.set_profile(Some("p-owner".into()));
+    let client = Arc::new(common::client(http, "https://silo.test/").open_profile("p-owner".into(), None));
     let (_, cx) = cx.add_window_view(|window, cx| {
         PageWindow(cx.new(|cx| relics::pages::Pages::new(client, "Test".into(), window, cx)))
     });

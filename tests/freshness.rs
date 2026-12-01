@@ -200,8 +200,7 @@ fn make_rig(
     });
     // The Library window makes the client of each Server that it switches to with the HTTP client of the app.
     cx.update(|cx| cx.set_http_client(http.clone()));
-    let client = Arc::new(common::client(http, "https://silo.test/"));
-    client.set_profile(Some("p-owner".into()));
+    let client = Arc::new(common::client(http, "https://silo.test/").open_profile("p-owner".into(), None));
     let (changes, stream) = mpsc::unbounded();
     let pages_client = client.clone();
     let (view, cx) = cx.add_window_view(|window, cx| {

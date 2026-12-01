@@ -58,4 +58,4 @@ Each rule for agents in this repo, with what enforces it. "Nothing" means that o
 | Cargo runs on 4 cores with the shared target dir, one command at a time, and each task cleans up. One implementer agent runs at a time. | Nothing. See Builds. |
 | Each capture on GitHub has every token and the Silo server address masked. | Nothing. See Pull requests. |
 | A page that replaces its list keeps the focus on the same item, through `src/selection.rs`. | Nothing makes a page use it. |
-| A response applies only to the Profile that sent the request. | Nothing general. Each request checks the Profile by hand. |
+| A response applies only to the Profile that sent the request. | Each `Client` acts for one Profile that never changes. `Client::open_profile` makes the client of another Profile. |

@@ -48,8 +48,7 @@ fn fake_with(start: &'static str, settings: Value) -> (Client, Log) {
         };
         json(status, body)
     });
-    let client = common::client(http, "https://silo.test/media/");
-    client.set_profile(Some("p-owner".into()));
+    let client = common::client(http, "https://silo.test/media/").open_profile("p-owner".into(), None);
     (client, seen)
 }
 
