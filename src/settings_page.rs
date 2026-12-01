@@ -86,11 +86,10 @@ pub enum Local {
 }
 
 /// A row of the Settings page.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Row {
     Server(&'static Definition),
-    /// The index of a Metadata exception in `exceptions`.
-    Exception(usize),
+    Exception(String),
     /// Add a Metadata exception.
     AddException,
     Local(Local),
@@ -113,7 +112,9 @@ pub fn sections(server: Option<&ServerSettings>, pairs: usize) -> Vec<(&'static 
                 .flat_map(|(definition, server)| match definition.choices {
                     Choices::Exceptions => {
                         let add = (!sources(server).is_empty()).then_some(Row::AddException);
-                        (0..server.metadata_exceptions.len()).map(Row::Exception).chain(add).collect()
+                        let exceptions =
+                            exceptions(server).into_iter().map(|(source, _)| Row::Exception(source.into()));
+                        exceptions.chain(add).collect()
                     }
                     _ => vec![Row::Server(definition)],
                 })
@@ -261,16 +262,13 @@ impl SettingsPage {
             async move { client.load_server_settings().await.map(|()| client.server_settings()) },
             move |this, result, _cx| match result {
                 Ok(settings) => {
-                    // The Server rows can appear above the focused row. The focus stays on its row, and a focus
-                    // on the first row stays at the top.
-                    let before = this.rows().get(this.row).copied();
-                    let focused = before.filter(|_| this.row > 0);
+                    let old = this.rows();
+                    let before = old.get(this.row).cloned();
                     this.server = Some(settings);
-                    if let Some(focused) = focused {
-                        this.row = this.rows().iter().position(|row| *row == focused).unwrap_or(0);
+                    if this.row > 0 {
+                        this.row = crate::selection::matching(&old, this.row, &this.rows(), Row::clone).unwrap_or(0);
                     }
-                    // The row of the open Choice list can go away when the server knows fewer keys.
-                    if this.rows().get(this.row).copied() != before {
+                    if this.rows().get(this.row) != before.as_ref() {
                         this.picker = None;
                     }
                 }
@@ -322,12 +320,8 @@ impl SettingsPage {
         self.set(definition(METADATA_EXCEPTIONS).expect("the app reads the key"), json!(map), cx);
     }
 
-    /// Removes the Metadata exception at `index`.
-    fn remove_exception(&mut self, index: usize, cx: &mut Context<Self>) {
-        let Some(source) = self.server.as_ref().and_then(|s| exceptions(s).get(index).map(|e| e.0.to_string())) else {
-            return;
-        };
-        self.edit_exceptions(|map| drop(map.remove(&source)), cx);
+    fn remove_exception(&mut self, source: &str, cx: &mut Context<Self>) {
+        self.edit_exceptions(|map| drop(map.remove(source)), cx);
     }
 
     /// The choices of a Server setting. They are empty before the page read the settings.
@@ -368,10 +362,10 @@ impl SettingsPage {
     /// the list of the languages to show.
     fn pick(&mut self, focus: usize, cx: &mut Context<Self>) {
         self.picker = None;
-        let row = self.rows().get(self.row).copied();
-        if let Some((value, _)) = self.row_options(row).into_iter().nth(focus) {
+        let row = self.rows().get(self.row).cloned();
+        if let Some((value, _)) = self.row_options(row.clone()).into_iter().nth(focus) {
             let tag = value.as_str().map(String::from);
-            match (row, self.adding.take(), tag) {
+            match (row.clone(), self.adding.take(), tag) {
                 (Some(Row::Server(definition)), _, _) => self.set(definition, value, cx),
                 (Some(Row::AddException), None, Some(source)) => {
                     self.adding = Some(source);
@@ -496,7 +490,7 @@ impl SettingsPage {
     /// A key while the page has the focus. Returns false for a key that the page does not use.
     pub fn key(&mut self, key: Key, cx: &mut Context<Self>) -> bool {
         if self.picker.is_some() {
-            let len = self.row_options(self.rows().get(self.row).copied()).len();
+            let len = self.row_options(self.rows().get(self.row).cloned()).len();
             let outcome = self.picker.as_mut().map_or(Outcome::Unused, |picker| picker.key(key, len));
             match outcome {
                 Outcome::Moved => {}
@@ -510,7 +504,7 @@ impl SettingsPage {
         let rows = self.rows();
         // The list can be shorter than when the row had the focus, for example after a failed read.
         self.row = self.row.min(rows.len() - 1);
-        match (key, rows[self.row]) {
+        match (key, rows[self.row].clone()) {
             (Key::Down, _) => {
                 self.row = (self.row + 1).min(rows.len() - 1);
                 self.action = 0;
@@ -523,7 +517,7 @@ impl SettingsPage {
             (Key::Right, Row::Server(definition)) => self.change(definition, 1, cx),
             (Key::Other("enter"), Row::Server(definition)) => self.open_picker(definition, cx),
             (Key::Left, Row::Server(definition)) => self.change(definition, -1, cx),
-            (Key::Other("enter"), Row::Exception(index)) => self.remove_exception(index, cx),
+            (Key::Other("enter"), Row::Exception(source)) => self.remove_exception(&source, cx),
             (Key::Other("enter"), Row::AddException) => {
                 self.adding = None;
                 self.picker = Some(ChoiceList::open(&self.row_choices(Some(Row::AddException))));
@@ -676,7 +670,7 @@ impl Render for SettingsPage {
                 div().pb(px(6.)).text_size(px(12.)).text_color(t.secondary).child(text).into_any_element()
             }));
             for row in rows {
-                elements.push(match row {
+                elements.push(match row.clone() {
                     Row::Server(definition) => {
                         let current = self.server.as_ref().map(|server| server.row_value(definition));
                         let value = self
@@ -688,10 +682,9 @@ impl Render for SettingsPage {
                         let note = self.server.as_ref().and_then(|server| note(server, definition));
                         self.row(index, definition.label.into(), note, value.into(), cx).into_any_element()
                     }
-                    Row::Exception(i) => {
+                    Row::Exception(source) => {
                         let server = self.server.as_ref().expect("an exception row has the Server settings");
-                        let (source, target) = exceptions(server)[i];
-                        let label = exception_label(source, target);
+                        let label = exception_label(&source, &server.metadata_exceptions[&source]);
                         self.row(index, label.into(), None, "Remove".into(), cx).into_any_element()
                     }
                     Row::AddException => {
@@ -712,8 +705,8 @@ impl Render for SettingsPage {
                     Row::Account(i) => self.pair_row(index, i, &self.pairs[i], cx).into_any_element(),
                     Row::AddServer => self.row(index, "Add server".into(), None, "".into(), cx).into_any_element(),
                 });
-                if let (Row::Server(_) | Row::AddException, Some(picker)) =
-                    (row, self.picker.as_ref().filter(|_| self.row == index))
+                if matches!(row, Row::Server(_) | Row::AddException)
+                    && let Some(picker) = self.picker.as_ref().filter(|_| self.row == index)
                 {
                     elements.push(self.picker(picker, self.row_choices(Some(row)), cx).into_any_element());
                 }

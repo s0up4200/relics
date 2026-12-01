@@ -57,5 +57,5 @@ Each rule for agents in this repo, with what enforces it. "Nothing" means that o
 | Read `docs/silo-upstream.md` before a change to a Silo call or to the Silo pin. | Nothing on the pull request. Each Monday, `.github/workflows/silo-drift.yml` updates an issue when the Silo API moved past the pin. |
 | Cargo runs on 4 cores with the shared target dir, one command at a time, and each task cleans up. One implementer agent runs at a time. | Nothing. See Builds. |
 | Each capture on GitHub has every token and the Silo server address masked. | Nothing. See Pull requests. |
-| A page that replaces its list keeps the focus on the same item, through `src/selection.rs`. | Nothing makes a page use it. |
+| A page that replaces its list keeps the focus on the same item, through `src/selection.rs`. | Each page that reloads a list uses it, and each Settings row is keyed by its item. Nothing makes a new page use it. |
 | A response applies only to the Profile that sent the request. | Each `Client` acts for one Profile that never changes. `Client::open_profile` makes the client of another Profile. |

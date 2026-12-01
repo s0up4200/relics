@@ -928,6 +928,46 @@ fn the_focus_stays_on_its_row_when_the_server_settings_appear(cx: &mut gpui::Tes
 }
 
 #[gpui::test]
+fn enter_removes_the_focused_exception_after_a_reload_adds_one_above_it(cx: &mut gpui::TestAppContext) {
+    use gpui::AppContext as _;
+    use relics::pages::freshness::Change;
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        gpui_omarchy::Theme::tokyo_night().apply(cx);
+        common::isolate(cx)
+    });
+    let stored = std::sync::Arc::new(std::sync::Mutex::new(json!({ "fr": "en" })));
+    let server = stored.clone();
+    let (client, seen) = common::fake(move |request| match request.method.as_str() {
+        "PUT" => {
+            *server.lock().unwrap() = body(request)["value"].clone();
+            common::ok("update_setting_value_ok.json")
+        }
+        _ if request.path == CAPABILITIES => json(200, capabilities(17)),
+        _ => {
+            let item = value(settings::METADATA_EXCEPTIONS, server.lock().unwrap().clone());
+            json(200, json!({ "revision": 17, "items": [item] }).to_string())
+        }
+    });
+    let client = std::sync::Arc::new(client);
+    let (view, cx) = cx.add_window_view(|window, cx| {
+        PageWindow(cx.new(|cx| relics::pages::Pages::new(client, "Test".into(), window, cx)))
+    });
+    cx.simulate_keystrokes(",");
+    cx.run_until_parked();
+    cx.simulate_keystrokes("j j j j j j j j j j j");
+    *stored.lock().unwrap() = json!({ "ar": "bn", "fr": "en" });
+    view.update(cx, |window, cx| window.0.update(cx, |pages, cx| pages.refresh(&[Change::All], cx)));
+    cx.run_until_parked();
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    let seen = seen.lock().unwrap();
+    let requests: Vec<_> = seen.iter().map(|request| (request.method.as_str(), request.path.as_str())).collect();
+    let put = seen.iter().rfind(|request| request.method == "PUT").unwrap_or_else(|| panic!("no write: {requests:?}"));
+    assert_eq!(body(put), json!({ "value": { "ar": "bn" } }), "Enter removed another exception");
+}
+
+#[gpui::test]
 fn without_the_capabilities_a_change_on_the_page_sends_no_write(cx: &mut gpui::TestAppContext) {
     use gpui::AppContext as _;
     cx.update(|cx| {
@@ -1280,7 +1320,7 @@ fn add_asks_for_the_original_language_and_then_the_language_to_show_and_remove_d
     let server = client.server_settings();
     let rows: Vec<_> =
         relics::settings_page::sections(Some(&server), 0).into_iter().flat_map(|(_, rows)| rows).collect();
-    assert_eq!(rows[11..13], [Row::Exception(0), Row::AddException]);
+    assert_eq!(rows[11..13], [Row::Exception("ar".into()), Row::AddException]);
     assert_eq!(relics::settings_page::exception_label("ar", "bn"), "Items in Arabic: show Bangla");
     // Enter on the exception removes it. The map is empty, so the profile row goes.
     cx.simulate_keystrokes("enter");
