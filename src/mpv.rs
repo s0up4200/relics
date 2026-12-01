@@ -121,6 +121,7 @@ pub use libmpv2::Error;
 pub struct Player {
     mpv: Arc<Mpv>,
     events: Option<JoinHandle<()>>,
+    _after_mpv: crate::allocator::TrimOnDrop,
 }
 
 impl Player {
@@ -163,7 +164,7 @@ impl Player {
             let mpv = mpv.clone();
             move || read_events(&mpv, on_input)
         });
-        Ok(Self { mpv, events: Some(events) })
+        Ok(Self { mpv, events: Some(events), _after_mpv: crate::allocator::TrimOnDrop })
     }
 
     /// Opens `url` and plays it from `start` seconds, with no subtitles, and with the audio track `aid` when it is
