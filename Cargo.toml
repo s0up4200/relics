@@ -54,6 +54,10 @@ hyper-util = { version = "=0.1.21", default-features = false, features = ["clien
 gpui = { package = "gpui-pre", version = "=0.3.7", features = ["test-support"] }
 http_client = { package = "gpui-pre-http-client", version = "=0.3.7", features = ["test-support"] }
 
+[[example]]
+name = "rig"
+test = true
+
 # Each unsafe block and unsafe impl needs a `// SAFETY:` comment that says why the code is sound.
 [lints.clippy]
 undocumented_unsafe_blocks = "warn"
