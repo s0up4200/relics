@@ -828,16 +828,14 @@ impl LibraryWindow {
             requests.unbounded_send((profile_id, reply)).ok();
             async move { answer.await.ok().flatten() }.boxed()
         });
-        let client = client.clone();
         self._pin_requests = Some(cx.spawn_in(window, async move |this, cx| {
             while let Some((profile_id, reply)) = asked.next().await {
                 this.update_in(cx, |this, window, cx| {
-                    // Only the pages send profile requests. On another screen the request fails.
-                    let Screen::Pages(pages) = &this.screen else {
+                    let (Screen::Pages(pages), Some(client)) = (&this.screen, this.client.clone()) else {
                         return;
                     };
                     this.pin_wait = Some(PinWait { profile_id: profile_id.clone(), reply, pages: pages.clone() });
-                    this.show_picker(client.clone(), Some(&profile_id), window, cx);
+                    this.show_picker(client, Some(&profile_id), window, cx);
                 })
                 .ok();
             }

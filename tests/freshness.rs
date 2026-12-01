@@ -818,6 +818,40 @@ fn library_defers_reload_behind_profile_server_and_pin_screens(cx: &mut TestAppC
     assert_eq!(server.count("catalog/filters"), filters + 2);
 }
 
+#[gpui::test]
+fn play_after_a_pin_entry_acts_for_the_profile_that_shows(cx: &mut TestAppContext) {
+    relics::secrets::turn_off();
+    let (_, cx, server, _, _) = make_rig(cx, true);
+    let mut profiles: serde_json::Value = serde_json::from_str(&common::fixture("list_profiles_ok.json")).unwrap();
+    profiles["items"][0]["has_pin"] = true.into();
+    set_reply(&server, "profiles", profiles);
+    cx.simulate_keystrokes("m down enter down enter");
+    cx.run_until_parked();
+    server.replies.lock().unwrap().remove("profiles");
+    *server.pin.lock().unwrap() = true;
+    cx.simulate_keystrokes("/");
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_input("1234");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(server.requests("POST", "profiles/p-owner/verify-pin").len(), 1);
+    cx.simulate_keystrokes("/");
+    cx.simulate_input("item");
+    cx.executor().advance_clock(Duration::from_millis(200));
+    cx.run_until_parked();
+    cx.simulate_keystrokes("enter enter");
+    cx.run_until_parked();
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    let starts = server.requests("GET", "playback/capabilities");
+    assert!(!starts.is_empty(), "Play on the Detail page starts playback");
+    for start in starts {
+        assert!(start.url.starts_with("https://silo2.test/"), "{}", start.url);
+        assert_eq!(start.header("x-profile-id"), Some("p-owner"));
+    }
+}
+
 /// Keeps progress that the Server did not get, holds the sync of the recovery, and lets the Server answer again.
 /// With `fail`, the held sync fails.
 fn hold_recovery_sync(client: &Client, server: &Server, fail: bool, cx: &mut VisualTestContext) {
