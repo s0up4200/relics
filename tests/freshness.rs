@@ -902,6 +902,21 @@ fn old_recovery_cannot_reload_the_pages_of_the_next_profile(cx: &mut TestAppCont
 }
 
 #[gpui::test]
+fn recovery_sends_the_kept_progress_of_the_profile_that_opened_while_the_probe_waited(cx: &mut TestAppContext) {
+    let (_, cx, server, _, client) = make_rig(cx, true);
+    keep_progress(&client, &server, cx);
+    cx.simulate_keystrokes("m enter right enter");
+    cx.run_until_parked();
+    let kid = client.open_profile("p-kid".into(), None);
+    keep_progress(&kid, &server, cx);
+    recover(cx);
+    let syncs = server.requests("POST", "sync/progress");
+    let profiles: Vec<_> = syncs.iter().map(|sync| sync.header("x-profile-id")).collect();
+    assert!(profiles.contains(&Some("p-owner")), "{profiles:?}");
+    assert!(profiles.contains(&Some("p-kid")), "the Profile that shows gets its kept progress: {profiles:?}");
+}
+
+#[gpui::test]
 fn old_recovery_cannot_reload_the_pages_of_the_next_server(cx: &mut TestAppContext) {
     let (_, cx, server, _, client) = make_rig(cx, true);
     hold_recovery_sync(&client, &server, true, cx);

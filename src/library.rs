@@ -917,12 +917,18 @@ impl LibraryWindow {
             }
             // A switch cancels only the reload. The sync goes on, because the Server can already have its request.
             let (synced, sync_done) = oneshot::channel();
+            let open = this
+                .read_with(cx, |this, _| this.client.clone())
+                .ok()
+                .flatten()
+                .filter(|open| open.profile_id() != client.profile_id());
             cx.background_spawn({
                 let client = client.clone();
                 async move {
-                    // A failed sync keeps the positions for the next sync.
-                    if let Err(err) = client.sync_progress().await {
-                        eprintln!("relics: progress sync failed: {err}");
+                    for client in std::iter::once(client).chain(open) {
+                        if let Err(err) = client.sync_progress().await {
+                            eprintln!("relics: progress sync failed: {err}");
+                        }
                     }
                     synced.send(()).ok();
                 }
