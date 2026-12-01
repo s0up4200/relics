@@ -200,8 +200,7 @@ fn make_rig(
     });
     // The Library window makes the client of each Server that it switches to with the HTTP client of the app.
     cx.update(|cx| cx.set_http_client(http.clone()));
-    let client = Arc::new(common::client(http, "https://silo.test/"));
-    client.set_profile(Some("p-owner".into()));
+    let client = Arc::new(common::client(http, "https://silo.test/").open_profile("p-owner".into(), None));
     let (changes, stream) = mpsc::unbounded();
     let pages_client = client.clone();
     let (view, cx) = cx.add_window_view(|window, cx| {
@@ -819,6 +818,40 @@ fn library_defers_reload_behind_profile_server_and_pin_screens(cx: &mut TestAppC
     assert_eq!(server.count("catalog/filters"), filters + 2);
 }
 
+#[gpui::test]
+fn play_after_a_pin_entry_acts_for_the_profile_that_shows(cx: &mut TestAppContext) {
+    relics::secrets::turn_off();
+    let (_, cx, server, _, _) = make_rig(cx, true);
+    let mut profiles: serde_json::Value = serde_json::from_str(&common::fixture("list_profiles_ok.json")).unwrap();
+    profiles["items"][0]["has_pin"] = true.into();
+    set_reply(&server, "profiles", profiles);
+    cx.simulate_keystrokes("m down enter down enter");
+    cx.run_until_parked();
+    server.replies.lock().unwrap().remove("profiles");
+    *server.pin.lock().unwrap() = true;
+    cx.simulate_keystrokes("/");
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_input("1234");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(server.requests("POST", "profiles/p-owner/verify-pin").len(), 1);
+    cx.simulate_keystrokes("/");
+    cx.simulate_input("item");
+    cx.executor().advance_clock(Duration::from_millis(200));
+    cx.run_until_parked();
+    cx.simulate_keystrokes("enter enter");
+    cx.run_until_parked();
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    let starts = server.requests("GET", "playback/capabilities");
+    assert!(!starts.is_empty(), "Play on the Detail page starts playback");
+    for start in starts {
+        assert!(start.url.starts_with("https://silo2.test/"), "{}", start.url);
+        assert_eq!(start.header("x-profile-id"), Some("p-owner"));
+    }
+}
+
 /// Keeps progress that the Server did not get, holds the sync of the recovery, and lets the Server answer again.
 /// With `fail`, the held sync fails.
 fn hold_recovery_sync(client: &Client, server: &Server, fail: bool, cx: &mut VisualTestContext) {
@@ -866,6 +899,21 @@ fn old_recovery_cannot_reload_the_pages_of_the_next_profile(cx: &mut TestAppCont
     complete_old_sync(&server, cx);
     futures::executor::block_on(client.sync_progress()).unwrap();
     assert_eq!(server.requests("POST", "sync/progress").len(), 1, "the next Profile has no kept progress");
+}
+
+#[gpui::test]
+fn recovery_sends_the_kept_progress_of_the_profile_that_opened_while_the_probe_waited(cx: &mut TestAppContext) {
+    let (_, cx, server, _, client) = make_rig(cx, true);
+    keep_progress(&client, &server, cx);
+    cx.simulate_keystrokes("m enter right enter");
+    cx.run_until_parked();
+    let kid = client.open_profile("p-kid".into(), None);
+    keep_progress(&kid, &server, cx);
+    recover(cx);
+    let syncs = server.requests("POST", "sync/progress");
+    let profiles: Vec<_> = syncs.iter().map(|sync| sync.header("x-profile-id")).collect();
+    assert!(profiles.contains(&Some("p-owner")), "{profiles:?}");
+    assert!(profiles.contains(&Some("p-kid")), "the Profile that shows gets its kept progress: {profiles:?}");
 }
 
 #[gpui::test]

@@ -213,20 +213,12 @@ pub struct HomeSection {
     pub view_all: bool,
 }
 
-/// A signed-in Account on one Server. The client adds the auth, profile and device
-/// headers to each request. After a 401 it refreshes the tokens once and retries once.
+/// A signed-in Account on one Server, acting for one Profile that never changes. The client adds the auth, profile
+/// and device headers to each request. After a 401 it refreshes the tokens once and retries once.
 pub struct Client {
-    http: Arc<dyn HttpClient>,
-    server: Server,
-    device: Device,
-    auth: Mutex<Auth>,
-    /// Lets only one refresh run at a time. The server replaces the refresh token at
-    /// each refresh, so a second refresh with the old token can fail.
-    refreshing: futures::lock::Mutex<()>,
-    on_tokens: Mutex<SaveTokens>,
-    /// Lets only one PIN entry run at a time.
-    unlocking: futures::lock::Mutex<()>,
-    on_pin_required: Mutex<AskPin>,
+    account: Arc<Account>,
+    profile_id: Option<String>,
+    profile_token: Mutex<Option<String>>,
     /// The id of the server installation from the playback capabilities. Progress and stop send it.
     installation_id: Mutex<String>,
     /// The Server settings of the active Profile.
@@ -238,11 +230,22 @@ pub struct Client {
     settings_loads: AtomicU64,
     /// The `client_features` of the last start request. A replan sends the same list.
     features: Mutex<Vec<&'static str>>,
-    on_trouble: Mutex<Box<dyn Fn(Trouble) + Send + Sync>>,
     /// The Item of each Playback session that this client started.
     // ponytail: never pruned; one small entry for each Item played in this run.
     sessions: Mutex<HashMap<String, SessionItem>>,
-    /// The last position of each Item whose report failed, keyed by Profile id and content id.
+}
+
+struct Account {
+    http: Arc<dyn HttpClient>,
+    server: Server,
+    device: Device,
+    tokens: Mutex<Tokens>,
+    active_profile: Mutex<Option<String>>,
+    refreshing: futures::lock::Mutex<()>,
+    on_tokens: Mutex<SaveTokens>,
+    unlocking: futures::lock::Mutex<()>,
+    on_pin_required: Mutex<AskPin>,
+    on_trouble: Mutex<Box<dyn Fn(Trouble) + Send + Sync>>,
     pending: Mutex<HashMap<(String, String), Pending>>,
 }
 
@@ -270,44 +273,61 @@ type SaveTokens = Box<dyn Fn(&Tokens) + Send + Sync>;
 /// the user cancels.
 type AskPin = Box<dyn Fn(String) -> BoxFuture<'static, Option<String>> + Send + Sync>;
 
-struct Auth {
-    tokens: Tokens,
-    profile_id: Option<String>,
-    /// The PIN token of the Profile, sent as `X-Profile-Token`.
-    profile_token: Option<String>,
-}
-
 impl Client {
     pub fn new(http: Arc<dyn HttpClient>, server: Server, device: Device, tokens: Tokens) -> Self {
-        Self {
+        let account = Account {
             http,
             server,
             device,
-            auth: Mutex::new(Auth { tokens, profile_id: None, profile_token: None }),
+            tokens: Mutex::new(tokens),
+            active_profile: Mutex::default(),
             refreshing: futures::lock::Mutex::new(()),
             on_tokens: Mutex::new(Box::new(|_| {})),
             unlocking: futures::lock::Mutex::new(()),
             on_pin_required: Mutex::new(Box::new(|_| Box::pin(async { None }))),
+            on_trouble: Mutex::new(Box::new(|_| {})),
+            pending: Mutex::default(),
+        };
+        Self::acting_for(Arc::new(account), None, None)
+    }
+
+    fn acting_for(account: Arc<Account>, profile_id: Option<String>, profile_token: Option<String>) -> Self {
+        Self {
+            account,
+            profile_id,
+            profile_token: Mutex::new(profile_token),
             installation_id: Mutex::default(),
             server_settings: Mutex::default(),
             settings_writes: AtomicU64::new(0),
             settings_loads: AtomicU64::new(0),
             features: Mutex::default(),
-            on_trouble: Mutex::new(Box::new(|_| {})),
             sessions: Mutex::default(),
-            pending: Mutex::default(),
         }
+    }
+
+    pub fn open_profile(&self, profile_id: String, profile_token: Option<String>) -> Client {
+        *self.account.active_profile.lock().unwrap() = Some(profile_id.clone());
+        Self::acting_for(self.account.clone(), Some(profile_id), profile_token)
+    }
+
+    pub fn profile_id(&self) -> Option<&str> {
+        self.profile_id.as_deref()
+    }
+
+    pub fn is_active(&self) -> bool {
+        self.profile_id.is_some() && *self.account.active_profile.lock().unwrap() == self.profile_id
     }
 
     /// Calls `tell` each time that a request finds the Server Offline or the sign-in refused.
     pub fn on_trouble(&self, tell: impl Fn(Trouble) + Send + Sync + 'static) {
-        *self.on_trouble.lock().unwrap() = Box::new(tell);
+        *self.account.on_trouble.lock().unwrap() = Box::new(tell);
     }
 
     /// Reads `system/info`, which needs no sign-in, to find out whether the Server answers again.
     pub async fn probe(&self) -> Result<(), Error> {
-        let headers = device_headers(&self.device);
-        let _: wire::SystemInfo = send(&self.http, &self.server, Method::GET, "system/info", &headers, None).await?;
+        let headers = device_headers(&self.account.device);
+        let _: wire::SystemInfo =
+            send(&self.account.http, &self.account.server, Method::GET, "system/info", &headers, None).await?;
         Ok(())
     }
 
@@ -319,14 +339,14 @@ impl Client {
             _ => None,
         };
         if let Some(trouble) = trouble {
-            (self.on_trouble.lock().unwrap())(trouble);
+            (self.account.on_trouble.lock().unwrap())(trouble);
         }
         result
     }
 
     /// Calls `save` each time that a refresh gives new tokens, so that the caller can keep them.
     pub fn on_tokens(&self, save: impl Fn(&Tokens) + Send + Sync + 'static) {
-        *self.on_tokens.lock().unwrap() = Box::new(save);
+        *self.account.on_tokens.lock().unwrap() = Box::new(save);
     }
 
     /// Signs in with a username and password. With no `provider`, the server picks the
@@ -350,25 +370,16 @@ impl Client {
     }
 
     pub fn server(&self) -> &Server {
-        &self.server
+        &self.account.server
     }
 
     pub fn tokens(&self) -> Tokens {
-        self.auth.lock().unwrap().tokens.clone()
+        self.account.tokens.lock().unwrap().clone()
     }
 
     /// Takes the tokens of a new sign-in of the same Account.
     pub fn set_tokens(&self, tokens: Tokens) {
-        self.auth.lock().unwrap().tokens = tokens;
-    }
-
-    /// Sets the Profile that the next requests act for. It drops the PIN token and the Server settings of the
-    /// old Profile.
-    pub fn set_profile(&self, profile_id: Option<String>) {
-        let mut auth = self.auth.lock().unwrap();
-        auth.profile_id = profile_id;
-        auth.profile_token = None;
-        *self.server_settings.lock().unwrap() = ServerSettings::default();
+        *self.account.tokens.lock().unwrap() = tokens;
     }
 
     /// The Server settings of the active Profile, or the defaults until `load_server_settings` has read them.
@@ -381,12 +392,9 @@ impl Client {
     /// capability read fails, or the capabilities do not allow the settings, the store keeps its values, and each
     /// write fails until a later read gets usable capabilities.
     pub async fn load_server_settings(&self) -> Result<(), Error> {
-        let profile_id = self.auth.lock().unwrap().profile_id.clone();
         let writes = self.settings_writes.load(Ordering::SeqCst);
         let load = self.settings_loads.fetch_add(1, Ordering::SeqCst) + 1;
-        // The user can switch to another Profile while a request runs, and a newer read can start.
-        let current =
-            || self.auth.lock().unwrap().profile_id == profile_id && self.settings_loads.load(Ordering::SeqCst) == load;
+        let current = || self.settings_loads.load(Ordering::SeqCst) == load;
         let known = ServerSettings { manifest_revision: self.settings_revision().await, ..ServerSettings::default() };
         // The writes use the new revision at once, also when the effective read fails.
         if current() {
@@ -461,7 +469,6 @@ impl Client {
         }
         let scope = if key == settings::APPEARANCE { "profile_device" } else { "profile" };
         let device_row = scope == "profile" && settings.origins.get(key).is_some_and(|origin| origin.is_device());
-        let profile_id = self.auth.lock().unwrap().profile_id.clone();
         let path = format!("settings/values/{key}?scope={scope}");
         self.settings_writes.fetch_add(1, Ordering::SeqCst);
         // "No limit", "Library default" and an empty map of Metadata exceptions delete the profile row, as the web
@@ -481,9 +488,7 @@ impl Client {
             self.call::<wire::SettingValue>(Method::PUT, &path, Some(body)).await.map(|_| ())
         };
         let mut delete_failed = false;
-        // The delete goes with the headers of the active Profile, so after a switch it would remove the device
-        // row of the new Profile.
-        if saved.is_ok() && device_row && self.auth.lock().unwrap().profile_id == profile_id {
+        if saved.is_ok() && device_row {
             // The profile value is written first, so a failed delete does not lose the choice.
             let path = format!("settings/values/{key}?scope=profile_device");
             // A 404 is a row that is already gone, which is the state that the delete asks for.
@@ -493,19 +498,14 @@ impl Client {
             };
             delete_failed = saved.is_err();
         }
-        let same_profile = self.auth.lock().unwrap().profile_id == profile_id;
-        if same_profile {
-            if saved.is_ok() {
-                self.server_settings.lock().unwrap().set_stored(key, &value, scope);
-            }
-            // A write of the old Profile must not invalidate the read of the new Profile.
-            self.settings_writes.fetch_add(1, Ordering::SeqCst);
+        if saved.is_ok() {
+            self.server_settings.lock().unwrap().set_stored(key, &value, scope);
         }
+        self.settings_writes.fetch_add(1, Ordering::SeqCst);
         // The profile row holds the new value, but the device row can still win, or the household cap can lower
         // the quality or the bitrate.
         let capped = matches!(key, "playback.preferred_quality" | "playback.max_bitrate_kbps");
-        if same_profile
-            && (delete_failed || saved.is_ok() && capped)
+        if (delete_failed || saved.is_ok() && capped)
             && let Err(err) = self.load_server_settings().await
         {
             eprintln!("relics: cannot read the Server settings again: {err}");
@@ -565,60 +565,58 @@ impl Client {
         body: Option<serde_json::Value>,
     ) -> Result<T, Error> {
         let (headers, used) = self.headers();
-        // A request on a background thread can meet a Profile switch, so the Profile comes from the same headers.
-        let profile_id = headers.iter().find(|(name, _)| *name == "X-Profile-Id").map(|(_, id)| id.clone());
-        // The user can switch to another Profile while a retry waits, and a retry must not act for the new Profile.
-        let same_profile = || self.auth.lock().unwrap().profile_id == profile_id;
-        let mut result = send(&self.http, &self.server, method.clone(), path, &headers, body.clone()).await;
+        let mut result =
+            send(&self.account.http, &self.account.server, method.clone(), path, &headers, body.clone()).await;
         if matches!(&result, Err(err) if is_unauthorized(err)) {
             self.refresh(&used).await?;
-            if !same_profile() {
-                return result;
-            }
-            result = send(&self.http, &self.server, method.clone(), path, &self.headers().0, body.clone()).await;
+            result =
+                send(&self.account.http, &self.account.server, method.clone(), path, &self.headers().0, body.clone())
+                    .await;
         }
         let stale = headers.iter().find(|(name, _)| *name == "X-Profile-Token").map(|(_, token)| token.as_str());
         if matches!(&result, Err(Error::Problem(p)) if p.code() == "profile_verification_required")
-            && self.unlock(profile_id.as_deref(), stale).await
+            && self.unlock(stale).await
         {
-            result = send(&self.http, &self.server, method, path, &self.headers().0, body).await;
+            result = send(&self.account.http, &self.account.server, method, path, &self.headers().0, body).await;
         }
         result
     }
 
     /// Returns the headers of a request, and the access token in them.
     fn headers(&self) -> (Vec<(&'static str, String)>, String) {
-        let mut headers = device_headers(&self.device);
-        let auth = self.auth.lock().unwrap();
-        headers.push(("Authorization", format!("Bearer {}", auth.tokens.access_token)));
-        if let Some(profile) = &auth.profile_id {
+        let mut headers = device_headers(&self.account.device);
+        let access_token = self.account.tokens.lock().unwrap().access_token.clone();
+        headers.push(("Authorization", format!("Bearer {access_token}")));
+        if let Some(profile) = &self.profile_id {
             headers.push(("X-Profile-Id", profile.clone()));
         }
-        if let Some(token) = &auth.profile_token {
+        if let Some(token) = &*self.profile_token.lock().unwrap() {
             headers.push(("X-Profile-Token", token.clone()));
         }
-        (headers, auth.tokens.access_token.clone())
+        (headers, access_token)
     }
 
     /// Refreshes the tokens, unless another request already replaced the `stale` access token.
     async fn refresh(&self, stale: &str) -> Result<(), Error> {
-        let _guard = self.refreshing.lock().await;
+        let _guard = self.account.refreshing.lock().await;
         let tokens = self.tokens();
         if tokens.access_token != stale {
             return Ok(());
         }
         let body = serde_json::json!({ "refresh_token": tokens.refresh_token });
-        let headers = device_headers(&self.device);
+        let headers = device_headers(&self.account.device);
         let fresh: wire::RefreshedTokens =
-            send(&self.http, &self.server, Method::POST, "auth/refresh", &headers, Some(body)).await.map_err(
-                // A network failure and a 503 stay as they are: they are Offline, not a refused sign-in.
-                |err| {
-                    if matches!(err.status(), Some(400 | 401 | 403)) { Error::SignedOut } else { err }
-                },
-            )?;
+            send(&self.account.http, &self.account.server, Method::POST, "auth/refresh", &headers, Some(body))
+                .await
+                .map_err(
+                    // A network failure and a 503 stay as they are: they are Offline, not a refused sign-in.
+                    |err| {
+                        if matches!(err.status(), Some(400 | 401 | 403)) { Error::SignedOut } else { err }
+                    },
+                )?;
         let tokens = Tokens { access_token: fresh.access_token, refresh_token: fresh.refresh_token };
-        self.auth.lock().unwrap().tokens = tokens.clone();
-        (self.on_tokens.lock().unwrap())(&tokens);
+        *self.account.tokens.lock().unwrap() = tokens.clone();
+        (self.account.on_tokens.lock().unwrap())(&tokens);
         Ok(())
     }
 
@@ -709,7 +707,7 @@ impl Client {
     /// Joins the stream and subtitle URLs of `plan`, which are relative to the server origin, below the base
     /// URL, which keeps a sub-path.
     fn absolute_urls(&self, plan: &mut wire::PlaybackPlan) -> Result<(), Error> {
-        let absolute = |url: &str| self.server.url.join(url.trim_start_matches('/')).map(String::from);
+        let absolute = |url: &str| self.account.server.url.join(url.trim_start_matches('/')).map(String::from);
         plan.stream.url = absolute(&plan.stream.url).map_err(|_| Error::InvalidUrl)?;
         for track in &mut plan.subtitle.inventory {
             track.url = track.url.as_deref().and_then(|url| absolute(url).ok());
@@ -773,7 +771,7 @@ impl Client {
             features.push("header_authenticated_media_v1");
         }
         *self.features.lock().unwrap() = features.clone();
-        let profile_id = self.auth.lock().unwrap().profile_id.clone().unwrap_or_default();
+        let profile_id = self.profile_id.clone().unwrap_or_default();
         let attempt = uuid::Uuid::new_v4().to_string();
         let mut body = start_request(&version.file_id, &installation_id, &profile_id, &attempt, &features, quality);
         if let Some(position) = start_position {
@@ -920,9 +918,9 @@ impl Client {
         let (Some(SessionItem { content_id, duration, .. }), Some(sample)) = (item, sample) else {
             return result.map(drop);
         };
-        let key = (self.auth.lock().unwrap().profile_id.clone().unwrap_or_default(), content_id);
+        let key = (self.profile_id.clone().unwrap_or_default(), content_id);
         let Err(err) = result else {
-            self.pending.lock().unwrap().remove(&key);
+            self.account.pending.lock().unwrap().remove(&key);
             return Ok(());
         };
         let pending = Pending {
@@ -930,7 +928,7 @@ impl Client {
             duration_ms: duration.max(0) * 1000,
             at: chrono::Utc::now(),
         };
-        self.pending.lock().unwrap().insert(key, pending);
+        self.account.pending.lock().unwrap().insert(key, pending);
         if !err.is_offline() && !matches!(err, Error::SignedOut) {
             self.sync_progress().await.inspect_err(|err| eprintln!("relics: progress sync failed: {err}")).ok();
         }
@@ -940,9 +938,10 @@ impl Client {
     /// Sends the kept positions of the active Profile with `syncProgress`. A position that the server got,
     /// or refused for good, is dropped. The positions of the other Profiles wait until their Profile is active.
     pub async fn sync_progress(&self) -> Result<(), Error> {
-        let profile_id = self.auth.lock().unwrap().profile_id.clone().unwrap_or_default();
+        let profile_id = self.profile_id.clone().unwrap_or_default();
         // The server takes at most 100 items in one request.
         let sent: Vec<((String, String), Pending)> = self
+            .account
             .pending
             .lock()
             .unwrap()
@@ -975,7 +974,7 @@ impl Client {
                 );
             }
         }
-        let mut pending = self.pending.lock().unwrap();
+        let mut pending = self.account.pending.lock().unwrap();
         for (key, kept) in sent {
             // A newer position that came in while the request ran stays.
             if pending.get(&key) == Some(&kept) {
@@ -987,13 +986,13 @@ impl Client {
 
     /// Takes the kept positions, so that a new client of the same Account can send them.
     pub fn take_pending(&self) -> HashMap<(String, String), Pending> {
-        std::mem::take(&mut self.pending.lock().unwrap())
+        std::mem::take(&mut self.account.pending.lock().unwrap())
     }
 
     /// Adds the kept positions of an older client of the same Account. A position that this client has is
     /// newer, so it stays.
     pub fn adopt_pending(&self, older: HashMap<(String, String), Pending>) {
-        let mut pending = self.pending.lock().unwrap();
+        let mut pending = self.account.pending.lock().unwrap();
         for (key, kept) in older {
             pending.entry(key).or_insert(kept);
         }
@@ -1012,15 +1011,14 @@ impl Client {
 
     // Profile PIN (#23).
 
-    /// Sets the PIN token of the active Profile. `set_profile` drops it.
     pub fn set_profile_token(&self, token: Option<String>) {
-        self.auth.lock().unwrap().profile_token = token;
+        *self.profile_token.lock().unwrap() = token;
     }
 
     /// Calls `ask` when the server answers 403 `profile_verification_required`. When `ask` returns a PIN
     /// token, the client sends the request again with it.
     pub fn on_pin_required(&self, ask: impl Fn(String) -> BoxFuture<'static, Option<String>> + Send + Sync + 'static) {
-        *self.on_pin_required.lock().unwrap() = Box::new(ask);
+        *self.account.on_pin_required.lock().unwrap() = Box::new(ask);
     }
 
     /// Checks the PIN of a Profile. The server counts each check, so the app never sends one again by itself.
@@ -1039,34 +1037,23 @@ impl Client {
         }
     }
 
-    /// Asks the user for the PIN of `profile_id`, unless another request already replaced the `stale` PIN token.
-    /// Returns false when the user cancels, or when `profile_id` is no longer the active Profile.
-    async fn unlock(&self, profile_id: Option<&str>, stale: Option<&str>) -> bool {
-        let _guard = self.unlocking.lock().await;
-        let token = {
-            let auth = self.auth.lock().unwrap();
-            // The user can switch to another Profile while this request waits for the PIN entry of another request.
-            if auth.profile_id.as_deref() != profile_id {
-                return false;
-            }
-            auth.profile_token.clone()
-        };
-        let Some(profile_id) = profile_id else {
+    async fn unlock(&self, stale: Option<&str>) -> bool {
+        let _guard = self.account.unlocking.lock().await;
+        let Some(profile_id) = self.profile_id.as_deref().filter(|_| self.is_active()) else {
             return false;
         };
+        let token = self.profile_token.lock().unwrap().clone();
         if token.is_some() && token.as_deref() != stale {
             return true;
         }
-        let asked = (self.on_pin_required.lock().unwrap())(profile_id.to_string());
+        let asked = (self.account.on_pin_required.lock().unwrap())(profile_id.to_string());
         let Some(token) = asked.await else {
             return false;
         };
-        let mut auth = self.auth.lock().unwrap();
-        // The user can switch to another Profile while the PIN entry is open.
-        if auth.profile_id.as_deref() != Some(profile_id) {
+        if !self.is_active() {
             return false;
         }
-        auth.profile_token = Some(token);
+        *self.profile_token.lock().unwrap() = Some(token);
         true
     }
 
@@ -1292,7 +1279,8 @@ impl Client {
         let path = with_query(&format!("watch/{content_id}/trickplay"), &[("file_id", file_id)]);
         let mut trickplay: wire::WatchTrickplay = self.call(Method::GET, &path, None).await?;
         for sheet in &mut trickplay.sheets {
-            sheet.url = self.server.url.join(sheet.url.trim_start_matches('/')).map_err(|_| Error::InvalidUrl)?.into();
+            sheet.url =
+                self.account.server.url.join(sheet.url.trim_start_matches('/')).map_err(|_| Error::InvalidUrl)?.into();
         }
         Ok(trickplay)
     }

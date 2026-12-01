@@ -404,8 +404,7 @@ fn rig(cx: &mut TestAppContext) -> Rig {
             reply.ok_or_else(|| anyhow::anyhow!("no route to host"))
         }
     });
-    let client = Arc::new(common::client(http, "https://silo.test/"));
-    client.set_profile(Some("p-owner".into()));
+    let client = Arc::new(common::client(http, "https://silo.test/").open_profile("p-owner".into(), None));
     let fake = Fake::default();
     let media = fake.clone();
     let player = cx.new(|cx| Controller::new(Some(Box::new(media)), cx));

@@ -42,7 +42,7 @@ impl Render for PageWindow {
 }
 
 fn client() -> (Arc<relics::api::Client>, Log) {
-    let (client, seen) = fake(|request| {
+    let (http, seen) = common::http(|request| {
         match request.path.split('?').next().unwrap() {
         "user/libraries" => common::ok("user_libraries.json"),
         "home/layout" | "library/12/layout" => json(200, r#"{"sections":[]}"#.into()),
@@ -56,8 +56,7 @@ fn client() -> (Arc<relics::api::Client>, Log) {
         _ => not_found(),
     }
     });
-    client.set_profile(None);
-    (Arc::new(client), seen)
+    (Arc::new(common::client(http, "https://silo.test/")), seen)
 }
 fn queries(seen: &Log) -> Vec<serde_json::Value> {
     seen.lock()

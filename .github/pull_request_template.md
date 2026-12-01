@@ -26,7 +26,7 @@ Fixes # (issue)
 ## Checklist
 
 - [ ] My PR title follows the [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/#summary) format (it becomes the squashed commit message)
-- [ ] `cargo clippy --all-targets -- -D warnings` and `cargo test` pass
+- [ ] `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` pass
 
 ## AI disclosure
 

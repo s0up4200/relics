@@ -488,8 +488,13 @@ impl LibraryWindow {
         cx: &mut Context<Self>,
     ) {
         self.pin_wait = None;
-        client.set_profile(Some(profile.id.to_string()));
-        client.set_profile_token(token);
+        let client = if client.profile_id() == Some(&*profile.id) {
+            client.set_profile_token(token);
+            client
+        } else {
+            Arc::new(client.open_profile(profile.id.to_string(), token))
+        };
+        self.client = Some(client.clone());
         if let Some(account) = self.state.active_account_mut() {
             account.last_profile = Some(profile.id.to_string());
         }
@@ -823,16 +828,14 @@ impl LibraryWindow {
             requests.unbounded_send((profile_id, reply)).ok();
             async move { answer.await.ok().flatten() }.boxed()
         });
-        let client = client.clone();
         self._pin_requests = Some(cx.spawn_in(window, async move |this, cx| {
             while let Some((profile_id, reply)) = asked.next().await {
                 this.update_in(cx, |this, window, cx| {
-                    // Only the pages send profile requests. On another screen the request fails.
-                    let Screen::Pages(pages) = &this.screen else {
+                    let (Screen::Pages(pages), Some(client)) = (&this.screen, this.client.clone()) else {
                         return;
                     };
                     this.pin_wait = Some(PinWait { profile_id: profile_id.clone(), reply, pages: pages.clone() });
-                    this.show_picker(client.clone(), Some(&profile_id), window, cx);
+                    this.show_picker(client, Some(&profile_id), window, cx);
                 })
                 .ok();
             }
@@ -914,12 +917,18 @@ impl LibraryWindow {
             }
             // A switch cancels only the reload. The sync goes on, because the Server can already have its request.
             let (synced, sync_done) = oneshot::channel();
+            let open = this
+                .read_with(cx, |this, _| this.client.clone())
+                .ok()
+                .flatten()
+                .filter(|open| open.profile_id() != client.profile_id());
             cx.background_spawn({
                 let client = client.clone();
                 async move {
-                    // A failed sync keeps the positions for the next sync.
-                    if let Err(err) = client.sync_progress().await {
-                        eprintln!("relics: progress sync failed: {err}");
+                    for client in std::iter::once(client).chain(open) {
+                        if let Err(err) = client.sync_progress().await {
+                            eprintln!("relics: progress sync failed: {err}");
+                        }
                     }
                     synced.send(()).ok();
                 }

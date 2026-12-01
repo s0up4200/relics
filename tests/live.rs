@@ -66,9 +66,7 @@ fn client(root: &str, seconds: u64, proxy: Option<Url>) -> Arc<Client> {
         Some(proxy) => Arc::new(Proxied(http, proxy)),
         None => http,
     };
-    let client = Arc::new(common::client(http, root));
-    client.set_profile(Some("p1".into()));
-    client
+    Arc::new(common::client(http, root).open_profile("p1".into(), None))
 }
 
 /// Plays the Server for one connection for each close code in `closes`. Each connection sends `hello`, a favorite

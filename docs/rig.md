@@ -13,24 +13,31 @@ The rig runs the real Library window against the fake Silo server of the tests. 
 - The window has the real video surface and mpv. The fake gives a plan for the test video of `tests/media` (6 seconds, made by `scripts/make-test-video.sh`), and the listener serves the video to mpv. The media keys do not reach the rig.
 - All app state and the mpv log go to the directory that you give. The rig does not read or write the real Relics state, Local settings, artwork cache, or keyring items.
 - The window has the app id `relics-rig`. A window rule for the rig does not move the installed Relics.
+- The rig starts only in a Hyprland session where no person works. Before it opens its window, it reads `hyprctl monitors all -j`. If a monitor is a real screen, the rig names it and exits with code 2. A headless monitor such as `BENCH` and the virtual screen of a VM, such as `Virtual-1` on agent-box, are not real screens. So run the rig on agent-box, never on the desktop of the user.
 
 ## Start the rig
 
 Read the dotfiles `agents/docs/desktop.md` before you start. The test video has a sound, so send the audio of the rig to a null sink as that file says. Then:
 
-1. Build the rig. Run only one cargo command at a time.
+1. An agent shell on agent-box has no variables of the Hyprland session, and an agent tool forgets each variable after the command. So start each command in this file that runs `hyprctl` or the rig with this line, so that it reaches that session. `command ls` skips an alias of `ls`, such as `eza`:
+
+   ```bash
+   export WAYLAND_DISPLAY=wayland-1 HYPRLAND_INSTANCE_SIGNATURE=$(command ls "$XDG_RUNTIME_DIR/hypr")
+   ```
+
+2. Build the rig. Run only one cargo command at a time.
 
    ```bash
    CARGO_TARGET_DIR=$HOME/.cache/relics-target taskset -c 0-3 nice -n 19 cargo build --example rig -j 4
    ```
 
-2. Make sure that `hyprctl monitors all` lists `BENCH`. If it does not, run `hyprctl output create headless BENCH`. Then add the window rule:
+3. Make sure that `hyprctl monitors all` lists `BENCH`. If it does not, run `hyprctl output create headless BENCH`. Then add the window rule:
 
    ```bash
    hyprctl eval 'agent_rule_relics_rig = hl.window_rule({ name = "agent-relics-rig", match = { class = "^(relics-rig)$" }, workspace = "name:bench silent" })'
    ```
 
-3. Start the rig with a new, empty scratch directory. `$S` is your scratchpad.
+4. Start the rig with a new, empty scratch directory. `$S` is your scratchpad.
 
    ```bash
    mkdir -p $S/rig-state
@@ -38,7 +45,7 @@ Read the dotfiles `agents/docs/desktop.md` before you start. The test video has 
      setsid nohup $HOME/.cache/relics-target/debug/examples/rig $S/rig-state > $S/rig.log 2>&1 &
    ```
 
-4. Wait for the line `rig: events socket open` in `$S/rig.log`. The first line gives the address, for example `rig: fake Silo at http://127.0.0.1:40505/`. Each later line is one request that the fake got, or one event that the rig sent.
+5. Wait for the line `rig: events socket open` in `$S/rig.log`. The first line gives the address, for example `rig: fake Silo at http://127.0.0.1:40505/`. Each later line is one request that the fake got, or one event that the rig sent.
 
 ## Change the Server
 

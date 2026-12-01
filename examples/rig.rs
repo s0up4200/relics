@@ -28,10 +28,7 @@ use async_tungstenite::tungstenite::{self, Message};
 use common::{Reply, Seen, json, not_found, ok};
 use futures::channel::mpsc::UnboundedSender;
 use futures::{AsyncReadExt as _, StreamExt as _};
-use gpui::{
-    AnyWindowHandle, AppContext as _, Bounds, Keystroke, TitlebarOptions, WindowBackgroundAppearance, WindowBounds,
-    WindowOptions, px, size,
-};
+use gpui::{AnyWindowHandle, AppContext as _, Keystroke};
 use relics::library::{LibraryWindow, Session};
 use relics::pages::Pages;
 use relics::state::{SavedAccount, SavedServer, State};
@@ -320,8 +317,77 @@ fn socket(stream: TcpStream, fake: &Fake) -> anyhow::Result<()> {
     }
 }
 
+mod bench {
+    use gpui::{App, Bounds, TitlebarOptions, WindowBackgroundAppearance, WindowBounds, WindowOptions, px, size};
+
+    pub struct Bench(());
+
+    impl Bench {
+        pub fn find() -> Bench {
+            let refusal = match monitors().and_then(|monitors| screens_of_a_person(&monitors)) {
+                Ok(screens) if screens.is_empty() => return Bench(()),
+                Ok(screens) => format!(
+                    "the monitors {} show the desktop of a person. The rig runs only in a Hyprland session where no \
+                     person works, such as on agent-box",
+                    screens.join(", ")
+                ),
+                Err(err) => format!(
+                    "{err}. Set WAYLAND_DISPLAY and HYPRLAND_INSTANCE_SIGNATURE in the same command as the rig, as \
+                     step 1 of Start the rig says"
+                ),
+            };
+            eprintln!("rig: {refusal}. See docs/rig.md.");
+            std::process::exit(2);
+        }
+
+        pub fn window(&self, cx: &App) -> WindowOptions {
+            WindowOptions {
+                app_id: Some("relics-rig".into()),
+                titlebar: Some(TitlebarOptions { title: Some("Relics rig".into()), ..Default::default() }),
+                window_background: WindowBackgroundAppearance::Transparent,
+                window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(1400.), px(900.)), cx))),
+                ..Default::default()
+            }
+        }
+    }
+
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Monitor {
+        name: String,
+        make: String,
+        physical_width: u32,
+    }
+
+    impl Monitor {
+        fn shows_a_person(&self) -> bool {
+            let headless = self.make.is_empty() && self.physical_width == 0;
+            let virtual_machine = self.name.starts_with("Virtual-");
+            !headless && !virtual_machine
+        }
+    }
+
+    fn monitors() -> Result<Vec<u8>, String> {
+        let output = std::process::Command::new("hyprctl")
+            .args(["monitors", "all", "-j"])
+            .output()
+            .map_err(|err| format!("cannot run hyprctl: {err}"))?;
+        if !output.status.success() {
+            return Err(format!("hyprctl monitors failed: {}", String::from_utf8_lossy(&output.stdout).trim()));
+        }
+        Ok(output.stdout)
+    }
+
+    pub(super) fn screens_of_a_person(monitors: &[u8]) -> Result<Vec<String>, String> {
+        let monitors: Vec<Monitor> =
+            serde_json::from_slice(monitors).map_err(|err| format!("cannot read the monitors of hyprctl: {err}"))?;
+        Ok(monitors.into_iter().filter(Monitor::shows_a_person).map(|monitor| monitor.name).collect())
+    }
+}
+
 fn main() {
     relics::allocator::return_freed_memory();
+    let bench = bench::Bench::find();
     let Some(dir) = std::env::args_os().nth(1).map(PathBuf::from) else {
         eprintln!("usage: cargo run --example rig -- <scratch dir>");
         std::process::exit(2);
@@ -346,8 +412,7 @@ fn main() {
         relics::theme::keep_readable(cx);
         cx.set_http_client(http.clone());
         relics::artwork::install(http.clone(), dir.join("artwork"), cx);
-        let client = Arc::new(common::client(http, &root));
-        client.set_profile(Some(PROFILE.into()));
+        let client = Arc::new(common::client(http, &root).open_profile(PROFILE.into(), None));
         let profiles: relics::api::wire::ProfileCollection =
             serde_json::from_str(&common::fixture("list_profiles_ok.json")).unwrap();
         let mut state = State::fresh();
@@ -358,21 +423,12 @@ fn main() {
         state.active = Some((server.clone(), "account-1".into()));
         let tokens = HashMap::from([((server, "account-1".into()), client.tokens())]);
         let window: AnyWindowHandle = cx
-            .open_window(
-                WindowOptions {
-                    app_id: Some("relics-rig".into()),
-                    titlebar: Some(TitlebarOptions { title: Some("Relics rig".into()), ..Default::default() }),
-                    window_background: WindowBackgroundAppearance::Transparent,
-                    window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(1400.), px(900.)), cx))),
-                    ..Default::default()
-                },
-                move |window, cx| {
-                    let pages = cx.new(|cx| Pages::new(client.clone(), "Laura".into(), window, cx));
-                    let session =
-                        Session { state, directory: dir, client, pages, profiles: profiles.items, tokens, video: true };
-                    cx.new(|cx| LibraryWindow::with_session(session, window, cx))
-                },
-            )
+            .open_window(bench.window(cx), move |window, cx| {
+                let pages = cx.new(|cx| Pages::new(client.clone(), "Laura".into(), window, cx));
+                let session =
+                    Session { state, directory: dir, client, pages, profiles: profiles.items, tokens, video: true };
+                cx.new(|cx| LibraryWindow::with_session(session, window, cx))
+            })
             .expect("open the Library window")
             .into();
         cx.spawn(async move |cx| {
@@ -382,4 +438,36 @@ fn main() {
         })
         .detach();
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::bench::screens_of_a_person;
+
+    fn monitor(name: &str, make: &str, physical_width: u32) -> serde_json::Value {
+        serde_json::json!({"name": name, "make": make, "model": "", "physicalWidth": physical_width, "disabled": false})
+    }
+
+    fn screens(monitors: &[serde_json::Value]) -> Result<Vec<String>, String> {
+        screens_of_a_person(&serde_json::to_vec(monitors).unwrap())
+    }
+
+    #[test]
+    fn the_rig_runs_on_the_virtual_screen_of_a_vm_and_a_headless_monitor() {
+        let agent_box = [monitor("Virtual-1", "Red Hat, Inc.", 320), monitor("BENCH", "", 0)];
+        assert_eq!(screens(&agent_box), Ok(vec![]));
+    }
+
+    #[test]
+    fn the_rig_refuses_a_desktop_with_a_real_screen_also_when_it_has_a_headless_monitor() {
+        let desktop =
+            [monitor("DP-1", "Dell Inc.", 600), monitor("HDMI-A-1", "LG Electronics", 700), monitor("BENCH", "", 0)];
+        assert_eq!(screens(&desktop), Ok(vec!["DP-1".to_owned(), "HDMI-A-1".to_owned()]));
+    }
+
+    #[test]
+    fn the_rig_refuses_a_monitor_list_that_it_cannot_read() {
+        assert!(screens_of_a_person(br#"[{"name": "DP-1"}]"#).is_err());
+        assert!(screens_of_a_person(b"HYPRLAND_INSTANCE_SIGNATURE not set! (is hyprland running?)").is_err());
+    }
 }

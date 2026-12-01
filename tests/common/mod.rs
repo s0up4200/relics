@@ -97,8 +97,7 @@ pub fn client(http: Arc<dyn HttpClient>, root: &str) -> Client {
 /// A fake Silo server at `https://silo.test/` and a client of it with the Profile `p-owner`.
 pub fn fake(reply: impl Fn(&Seen) -> Reply + Send + Sync + 'static) -> (Client, Log) {
     let (http, seen) = http(reply);
-    let client = client(http, "https://silo.test/");
-    client.set_profile(Some("p-owner".into()));
+    let client = client(http, "https://silo.test/").open_profile("p-owner".into(), None);
     (client, seen)
 }
 
