@@ -26,9 +26,11 @@ use std::time::Duration;
 use async_tungstenite::tungstenite::handshake::server::{Request, Response};
 use async_tungstenite::tungstenite::{self, Message};
 use common::{Reply, Seen, json, not_found, ok};
-use futures::AsyncReadExt as _;
+use futures::channel::mpsc::UnboundedSender;
+use futures::{AsyncReadExt as _, StreamExt as _};
 use gpui::{
-    AppContext as _, Bounds, TitlebarOptions, WindowBackgroundAppearance, WindowBounds, WindowOptions, px, size,
+    AnyWindowHandle, AppContext as _, Bounds, Keystroke, TitlebarOptions, WindowBackgroundAppearance, WindowBounds,
+    WindowOptions, px, size,
 };
 use relics::library::{LibraryWindow, Session};
 use relics::pages::Pages;
@@ -52,6 +54,7 @@ struct Fake {
     plans: Arc<AtomicU32>,
     /// The number of requests for the test video that fail before the video plays again.
     failing: Arc<AtomicU32>,
+    keys: Option<UnboundedSender<Keystroke>>,
 }
 
 impl Fake {
@@ -262,6 +265,12 @@ fn connection(stream: TcpStream, fake: &Fake) -> anyhow::Result<()> {
         let failing = fake.failing.fetch_add(1, Ordering::SeqCst) + 1;
         eprintln!("rig: the next {failing} request(s) for the video fail");
         (200, format!("{{\"failing\":{failing}}}").into_bytes())
+    } else if (method.as_str(), target.as_str()) == ("POST", "/rig/key") {
+        let key = body.trim();
+        let sent =
+            Keystroke::parse(key).ok().zip(fake.keys.as_ref()).is_some_and(|(k, keys)| keys.unbounded_send(k).is_ok());
+        eprintln!("rig: key {key:?} sent: {sent}");
+        (if sent { 200 } else { 400 }, format!("{{\"sent\":{sent}}}").into_bytes())
     } else if (method.as_str(), target.as_str()) == ("POST", "/rig/event") {
         let sockets = fake.send(&body);
         eprintln!("rig: event to {sockets} socket(s): {body}");
@@ -322,7 +331,8 @@ fn main() {
     let listener = TcpListener::bind("127.0.0.1:0").expect("listen on 127.0.0.1");
     let root = format!("http://{}/", listener.local_addr().unwrap());
     eprintln!("rig: fake Silo at {root}");
-    let fake = Fake::new();
+    let (keys, mut typed) = futures::channel::mpsc::unbounded();
+    let fake = Fake { keys: Some(keys), ..Fake::new() };
     std::thread::spawn({
         let fake = fake.clone();
         move || serve(listener, fake)
@@ -346,21 +356,29 @@ fn main() {
         state.servers.push(SavedServer { id: server.clone(), url: root.clone(), accounts: vec![account] });
         state.active = Some((server.clone(), "account-1".into()));
         let tokens = HashMap::from([((server, "account-1".into()), client.tokens())]);
-        cx.open_window(
-            WindowOptions {
-                app_id: Some("relics-rig".into()),
-                titlebar: Some(TitlebarOptions { title: Some("Relics rig".into()), ..Default::default() }),
-                window_background: WindowBackgroundAppearance::Transparent,
-                window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(1400.), px(900.)), cx))),
-                ..Default::default()
-            },
-            move |window, cx| {
-                let pages = cx.new(|cx| Pages::new(client.clone(), "Laura".into(), window, cx));
-                let session =
-                    Session { state, directory: dir, client, pages, profiles: profiles.items, tokens, video: true };
-                cx.new(|cx| LibraryWindow::with_session(session, window, cx))
-            },
-        )
-        .expect("open the Library window");
+        let window: AnyWindowHandle = cx
+            .open_window(
+                WindowOptions {
+                    app_id: Some("relics-rig".into()),
+                    titlebar: Some(TitlebarOptions { title: Some("Relics rig".into()), ..Default::default() }),
+                    window_background: WindowBackgroundAppearance::Transparent,
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(1400.), px(900.)), cx))),
+                    ..Default::default()
+                },
+                move |window, cx| {
+                    let pages = cx.new(|cx| Pages::new(client.clone(), "Laura".into(), window, cx));
+                    let session =
+                        Session { state, directory: dir, client, pages, profiles: profiles.items, tokens, video: true };
+                    cx.new(|cx| LibraryWindow::with_session(session, window, cx))
+                },
+            )
+            .expect("open the Library window")
+            .into();
+        cx.spawn(async move |cx| {
+            while let Some(key) = typed.next().await {
+                _ = window.update(cx, |_, window, cx| window.dispatch_keystroke(key, cx));
+            }
+        })
+        .detach();
     });
 }

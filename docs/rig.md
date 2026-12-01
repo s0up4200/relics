@@ -8,7 +8,7 @@ The rig runs the real Library window against the fake Silo server of the tests. 
 - The fake answers each request with the first successful fixture of that method and path in `tests/fixtures/silo/index.json`. An unknown request gets a 404.
 - The fake keeps the Server settings of the Profile `p-owner` in memory. At start, the fake stores no value, so each setting shows its default.
 - The fake has one row for each setting. It ignores `scope`, so each value comes back as a value of the Profile, also a value that the app writes for this device.
-- A listener on `127.0.0.1` serves the events socket of Live updates (ADR 0006). It also takes the same API calls from `curl`.
+- A listener on `127.0.0.1` serves the events socket of Live updates (ADR 0006). It also takes the same API calls from `curl`, and the keys of `POST /rig/key`.
 - The window starts signed in, through `LibraryWindow::with_session`. Thus the rig uses no keyring, no sign-in screen, and no release check.
 - The window has the real video surface and mpv. The fake gives a plan for the test video of `tests/media` (6 seconds, made by `scripts/make-test-video.sh`), and the listener serves the video to mpv. The media keys do not reach the rig.
 - All app state and the mpv log go to the directory that you give. The rig does not read or write the real Relics state, Local settings, artwork cache, or keyring items.
@@ -68,15 +68,15 @@ To serve other data, for example a new setting or a catalog change, add a route 
 
 ## Move in the app and take a screenshot
 
-Send each key to the window by its class, a `down` call and then an `up` call. The focus of the user does not change.
+Send each key inside the app with `POST /rig/key`. The rig gives the key to its own window, so no key goes through the compositor. Never send a key with `hyprctl`, `wtype`, or `ydotool`: a synthetic key on the desktop of the user closes the menu that they have open.
 
 ```bash
-for state in down up; do
-  hyprctl eval "hl.dispatch(hl.dsp.send_key_state({ mods = '', key = 'comma', state = '$state', window = 'class:^(relics-rig)\$' }))"
-done
+curl -sS -X POST "${R}rig/key" -d ','
 ```
 
-The `,` key (`comma`) opens the Settings page, and Escape goes back. The other keys are the keys of the app.
+The body is one key in the notation of GPUI, for example `,`, `p`, `escape`, `space`, `enter`, `down`, or `shift-tab`. The reply is `{"sent":true}`, or a 400 with `{"sent":false}` for a key that GPUI cannot parse.
+
+The `,` key opens the Settings page, and Escape goes back. The other keys are the keys of the app.
 
 Take each screenshot of the window, not of the full monitor, because the monitor also shows the bar of the desktop. `hyprctl clients -j` gives `at` and `size` of the window with the class `relics-rig`:
 
