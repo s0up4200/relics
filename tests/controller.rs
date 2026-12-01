@@ -51,6 +51,7 @@ struct FakeState {
     sub_delay: f64,
     /// Each Subtitle appearance that the controller applied, with the number of loads before it.
     appearances: Vec<(usize, SubtitleAppearance)>,
+    readaheads: Vec<(usize, u64)>,
 }
 
 /// The fake media. It records each operation, sends the events that the test gives it, and fails when the test
@@ -177,6 +178,12 @@ impl Handle for FakeHandle {
     fn set_subtitle_appearance(&self, appearance: &SubtitleAppearance) -> anyhow::Result<()> {
         let loads = self.0.loads().len();
         (self.0).0.borrow_mut().appearances.push((loads, appearance.clone()));
+        Ok(())
+    }
+
+    fn set_readahead(&self, bytes: u64) -> anyhow::Result<()> {
+        let loads = self.0.loads().len();
+        (self.0).0.borrow_mut().readaheads.push((loads, bytes));
         Ok(())
     }
 }
@@ -940,6 +947,13 @@ fn the_subtitle_appearance_applies_when_the_player_opens_and_a_change_applies_fr
     let top = SubtitleAppearance { position: "top".into(), ..SubtitleAppearance::default() };
     assert_eq!(rig.fake.0.borrow().appearances, [(0, small), (1, top)]);
     assert_eq!(rig.fake.count(|op| *op == Op::Open), 1);
+}
+
+#[gpui::test]
+fn each_load_sets_the_readahead_of_its_plan_first(cx: &mut TestAppContext) {
+    let rig = rig(cx);
+    rig.play(episode(1), cx);
+    assert_eq!(rig.fake.0.borrow().readaheads, [(0, 32 * 1024 * 1024)]);
 }
 
 /// The `quality_preference` and the `bandwidth_cap_kbps` of each request whose path ends with `suffix`.

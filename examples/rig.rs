@@ -321,6 +321,7 @@ fn socket(stream: TcpStream, fake: &Fake) -> anyhow::Result<()> {
 }
 
 fn main() {
+    relics::allocator::return_freed_memory();
     let Some(dir) = std::env::args_os().nth(1).map(PathBuf::from) else {
         eprintln!("usage: cargo run --example rig -- <scratch dir>");
         std::process::exit(2);

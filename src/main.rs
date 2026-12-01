@@ -9,6 +9,7 @@ use relics::library::LibraryWindow;
 use reqwest_client::ReqwestClient;
 
 fn main() {
+    relics::allocator::return_freed_memory();
     relics::startup::mark("main");
     if std::env::args_os().nth(1).is_some_and(|arg| arg == "--version") {
         println!("{}", relics::BUILD_IDENTITY);

@@ -113,6 +113,10 @@ impl Handle for Open {
     fn set_subtitle_appearance(&self, appearance: &SubtitleAppearance) -> anyhow::Result<()> {
         Ok(self.player.set_subtitle_appearance(appearance)?)
     }
+
+    fn set_readahead(&self, bytes: u64) -> anyhow::Result<()> {
+        Ok(self.player.set_readahead(bytes)?)
+    }
 }
 
 pub use libmpv2::Error;
@@ -121,6 +125,7 @@ pub use libmpv2::Error;
 pub struct Player {
     mpv: Arc<Mpv>,
     events: Option<JoinHandle<()>>,
+    _after_mpv: crate::allocator::TrimOnDrop,
 }
 
 impl Player {
@@ -147,6 +152,7 @@ impl Player {
             init.set_option("keep-open", "yes")?;
             // Without this, the built-in ytdl hook opens a failed URL again without the headers.
             init.set_option("ytdl", false)?;
+            init.set_option("demuxer-max-back-bytes", "16MiB")?;
             for (name, value) in options {
                 init.set_option(name, *value)?;
             }
@@ -163,7 +169,7 @@ impl Player {
             let mpv = mpv.clone();
             move || read_events(&mpv, on_input)
         });
-        Ok(Self { mpv, events: Some(events) })
+        Ok(Self { mpv, events: Some(events), _after_mpv: crate::allocator::TrimOnDrop })
     }
 
     /// Opens `url` and plays it from `start` seconds, with no subtitles, and with the audio track `aid` when it is
@@ -234,6 +240,10 @@ impl Player {
     }
 
     /// Sets the subtitle delay to `seconds`. mpv keeps it from one file to the next.
+    pub fn set_readahead(&self, bytes: u64) -> Result<(), Error> {
+        self.mpv.set_property("demuxer-max-bytes", bytes.to_string())
+    }
+
     pub fn set_sub_delay(&self, seconds: f64) -> Result<(), Error> {
         self.mpv.set_property("sub-delay", seconds)
     }
