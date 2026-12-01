@@ -1068,16 +1068,18 @@ impl Detail {
             }))
             .child(div().flex().gap(px(GAP)).children(cards))
             // The status takes the place of the episodes, so that the page above it does not move when they come.
-            .children(self.episodes.is_empty().then(|| match &self.episode_error {
-                Some(error) => div().flex().gap(px(14.)).text_color(t.danger).child(error.clone()).child(
-                    button("episodes-retry", "Retry episodes", ButtonVariant::Secondary, cx)
-                        .debug_selector(|| "episodes-retry".into())
-                        .on_click(cx.listener(|this, _, _, cx| this.retry_episodes(cx))),
-                ),
-                None => div()
-                    .text_color(t.secondary)
-                    .child("Loading episodes…")
-                    .debug_selector(|| "episodes-loading".into()),
+            .children(self.episodes.is_empty().then(|| {
+                match &self.episode_error {
+                    Some(error) => div().flex().gap(px(14.)).text_color(t.danger).child(error.clone()).child(
+                        button("episodes-retry", "Retry episodes", ButtonVariant::Secondary, cx)
+                            .debug_selector(|| "episodes-retry".into())
+                            .on_click(cx.listener(|this, _, _, cx| this.retry_episodes(cx))),
+                    ),
+                    None => div()
+                        .text_color(t.secondary)
+                        .child("Loading episodes…")
+                        .debug_selector(|| "episodes-loading".into()),
+                }
             }))
             .into_any_element()
     }
@@ -1335,14 +1337,7 @@ impl Render for Detail {
                 .text_color(t.danger)
                 .child(notice)
         });
-        div()
-            .relative()
-            .size_full()
-            .flex()
-            .flex_col()
-            .children(status)
-            .child(page)
-            .children(notice)
+        div().relative().size_full().flex().flex_col().children(status).child(page).children(notice)
     }
 }
 

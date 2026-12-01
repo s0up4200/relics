@@ -96,8 +96,7 @@ pub fn readahead(plan: &wire::PlaybackPlan) -> u64 {
     const LEAST: u64 = 32 * 1024 * 1024;
     const MOST: u64 = 150 * 1024 * 1024;
     let kbps = plan.effective_recipe.bitrate_kbps.or(plan.source.bitrate_kbps);
-    kbps.and_then(|kbps| u64::try_from(kbps).ok())
-        .map_or(MOST, |kbps| (kbps * 1000 / 8 * SECONDS).clamp(LEAST, MOST))
+    kbps.and_then(|kbps| u64::try_from(kbps).ok()).map_or(MOST, |kbps| (kbps * 1000 / 8 * SECONDS).clamp(LEAST, MOST))
 }
 
 pub fn current_step<'a>(plan: &'a wire::PlaybackPlan, quality: &str) -> Option<&'a wire::AvailableQualityV3> {
