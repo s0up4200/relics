@@ -61,3 +61,6 @@ test = true
 # Each unsafe block and unsafe impl needs a `// SAFETY:` comment that says why the code is sound.
 [lints.clippy]
 undocumented_unsafe_blocks = "warn"
+
+[profile.dev]
+debug = "line-tables-only"
