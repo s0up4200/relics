@@ -15,9 +15,6 @@ jobs:
     # Arch Linux, because the Ubuntu runners have an old mpv.
     runs-on: ubuntu-latest
     container: archlinux:latest
-    env:
-      # Full debug info makes the target dir larger than the free disk of the runner, and the linker can crash.
-      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - name: Install packages
         run: >-
