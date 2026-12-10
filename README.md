@@ -8,6 +8,9 @@
 
 Relics is a native media player for a Silo server. The Library window follows the live Omarchy theme. mpv plays the video inside the Library window. The app also works on other Wayland desktops.
 
+> [!NOTE]
+> Relics shows HDR and Dolby Vision video in SDR, also on an HDR screen. Dolby Vision profile 5 films play with the wrong colours until [#182](https://github.com/s0up4200/relics/issues/182) is fixed.
+
 Not affiliated with the Silo project.
 
 ## Install
