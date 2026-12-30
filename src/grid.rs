@@ -563,7 +563,7 @@ mod tests {
     fn items(ids: &[&str]) -> Vec<wire::CatalogItem> {
         ids.iter()
             .map(|id| {
-                let item = serde_json::json!({"content_id": id, "type": "movie", "title": id, "genres": [], "keywords": [], "status": "available"});
+                let item = serde_json::json!({"content_id": id, "type": "movie", "title": id, "genres": [], "status": "available"});
                 serde_json::from_value(item).unwrap()
             })
             .collect()

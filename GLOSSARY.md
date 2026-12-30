@@ -82,7 +82,7 @@ The wide artwork of an Item that fills the Hero. On an episode, it can be the ep
 _Avoid_: Background, fanart
 
 **User rating**:
-The 1 to 5 stars that a Profile gives an Item. The Profile can clear it. It is not the TMDB or IMDb score, and it is not the content rating.
+The 1 to 5 stars that a Profile gives an Item. The Profile can clear it. The server stores it as 1 to 10, so another client can set a half star. Relics sets full stars, and shows a half star as a full star. It is not the TMDB or IMDb score, and it is not the content rating.
 _Avoid_: rating, score, vote
 
 **Person**:

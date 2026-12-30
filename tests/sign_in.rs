@@ -147,7 +147,7 @@ fn a_refresh_that_gets_no_reply_does_not_sign_the_user_out() {
 }
 
 fn item(title: &str) -> serde_json::Value {
-    serde_json::json!({"content_id": title, "type": "movie", "title": title, "genres": [], "keywords": [], "status": "available"})
+    serde_json::json!({"content_id": title, "type": "movie", "title": title, "genres": [], "status": "available"})
 }
 
 fn section(id: &str, title: &str, featured: bool) -> serde_json::Value {
@@ -514,7 +514,7 @@ fn a_refused_code_gives_a_clear_error() {
     // Another refusal shows the detail of the Server.
     assert_eq!(
         redeem(problem(422, "complete_oauth_login_code_required.json")),
-        "The request did not pass validation; see errors."
+        "expected required property code to be present"
     );
 }
 

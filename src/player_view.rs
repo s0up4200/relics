@@ -1016,7 +1016,7 @@ pub fn clock(seconds: f64) -> String {
 /// its width, as fractions of the bar. A Marker outside the file does not show.
 pub fn marker_span(start: f64, end: f64, duration: f64) -> Option<(f32, f32)> {
     let (start, end) = (start.max(0.0), end.min(duration));
-    (duration > 0.0 && end > start).then(|| ((start / duration) as f32, ((end - start) / duration) as f32))
+    (duration > 0.0 && end > start).then_some(((start / duration) as f32, ((end - start) / duration) as f32))
 }
 
 /// The trickplay thumbnail of the source time `source`, in seconds: the URL of its sheet, and its column and row

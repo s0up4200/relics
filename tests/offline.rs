@@ -281,7 +281,7 @@ fn a_write_action_while_offline_fails_and_is_not_sent_again() {
     });
     let writes = [
         block_on(client.set_favorite("movie:heat-1995", true)),
-        block_on(client.set_rating("movie:heat-1995", Some(4))),
+        block_on(client.set_rating("movie:heat-1995", Some(8))),
         block_on(client.set_watched("movie:heat-1995", true)),
         block_on(client.set_watchlist("movie:heat-1995", true)),
     ];

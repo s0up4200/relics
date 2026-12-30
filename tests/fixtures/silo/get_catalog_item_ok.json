@@ -17,7 +17,6 @@
   "genres": [
     "Crime"
   ],
-  "keywords": [],
   "status": "",
   "overlay_summary": {
     "resolution": "4K"
@@ -25,7 +24,8 @@
   "user_state": {
     "played": true,
     "is_favorite": true,
-    "in_watchlist": false
+    "in_watchlist": false,
+    "not_interested": false
   },
   "work_formats": [
     {

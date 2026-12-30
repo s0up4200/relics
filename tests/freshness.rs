@@ -113,13 +113,13 @@ impl Server {
             (_, "catalog/people/7") => json(200, r#"{"id":"7","name":"Test Person"}"#.into()),
             (_, "catalog/query") if req.body.contains(r#""q":"item""#) => json(
                 200,
-                r#"{"items":[{"content_id":"test-item","type":"movie","title":"Test Item","genres":[],"keywords":[],"status":"matched"}],"total":1,"total_exact":true,"window_cursor":"test","page":{"has_more":false}}"#.into(),
+                r#"{"items":[{"content_id":"test-item","type":"movie","title":"Test Item","genres":[],"status":"matched"}],"total":1,"total_exact":true,"window_cursor":"test","page":{"has_more":false}}"#.into(),
             ),
             // The Watchlist has two pages.
             (_, "catalog/query") if req.body.contains(r#""source":"watchlist""#) => {
                 let more = !req.body.contains(r#""cursor":"c2""#);
                 let ids: &[&str] = if more { &["a", "b", "c"] } else { &["d", "e"] };
-                let items: Vec<_> = ids.iter().map(|id| serde_json::json!({"content_id": id, "type": "movie", "title": id, "genres": [], "keywords": [], "status": "matched"})).collect();
+                let items: Vec<_> = ids.iter().map(|id| serde_json::json!({"content_id": id, "type": "movie", "title": id, "genres": [], "status": "matched"})).collect();
                 let page = if more { serde_json::json!({"has_more": true, "next_cursor": "c2"}) } else { serde_json::json!({"has_more": false}) };
                 json(200, serde_json::json!({"items": items, "total": 5, "total_exact": true, "window_cursor": "w", "page": page}).to_string())
             }
@@ -1183,7 +1183,7 @@ fn a_filter_change_rejects_the_held_grid_response(cx: &mut TestAppContext) {
     pages.update(cx, |pages, cx| pages.open(relics::pages::Page::Grid(page), cx));
     cx.run_until_parked();
     server.hold(&[]);
-    let new = serde_json::json!({"items":[{"content_id":"new-filter","type":"movie","title":"New filter","genres":[],"keywords":[],"status":"matched"}],"total":1,"total_exact":true,"window_cursor":"new","page":{"has_more":false}});
+    let new = serde_json::json!({"items":[{"content_id":"new-filter","type":"movie","title":"New filter","genres":[],"status":"matched"}],"total":1,"total_exact":true,"window_cursor":"new","page":{"has_more":false}});
     server.replies.lock().unwrap().insert("catalog/query".into(), new.to_string());
     let mut browse = relics::browse::Browse::default();
     browse.filters.genres = vec!["Crime".into()];
@@ -1253,7 +1253,7 @@ fn catalog_reply(ids: &[&str]) -> serde_json::Value {
         .iter()
         .map(|id| {
             serde_json::json!({
-                "content_id": id, "type": "movie", "title": id, "genres": [], "keywords": [], "status": "matched"
+                "content_id": id, "type": "movie", "title": id, "genres": [], "status": "matched"
             })
         })
         .collect();
@@ -1882,7 +1882,7 @@ fn an_open_choice_list_closes_when_its_row_goes_away(cx: &mut TestAppContext) {
 fn series_rig(cx: &mut TestAppContext) -> (&mut VisualTestContext, Server) {
     let (_, cx, server, changes, _) = rig(cx);
     let card = |id: &str| {
-        serde_json::json!({"content_id": id, "type": "episode", "title": id, "genres": [], "keywords": [],
+        serde_json::json!({"content_id": id, "type": "episode", "title": id, "genres": [],
                            "status": "matched", "series_id": "test-series", "season_number": 2})
     };
     let sections = serde_json::json!({"sections": [{

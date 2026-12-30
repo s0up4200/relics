@@ -939,10 +939,14 @@ fn a_failed_renew_keeps_the_stream_and_does_not_try_again() {
     assert!(!session.step(Input::Tick, at(renew_at + 2)).contains(&Command::Refresh));
 }
 
-/// A session that plays the fixture plan (attempt `attempt-1`) and is at `position` seconds when it fails.
+/// A session that plays the fixture plan (attempt `attempt-1`) and is at `position` seconds when it fails. The plan
+/// lists the source step, as a server before Silo #2624 does.
 fn failed_at(position: f64) -> Session {
     let mut session = Session::new(None, ServerSettings::default());
-    let mut decision = decision(|_| {});
+    let mut decision = decision(|body| {
+        body["playback_plan"]["available_qualities"] =
+            serde_json::json!([{ "label": "original", "preserves_source": true }]);
+    });
     let Decision::Playable { attempt_id, .. } = &mut decision else { unreachable!() };
     *attempt_id = "attempt-1".into();
     session.step(Input::Started { decision, access: access(), item: None }, at(0));

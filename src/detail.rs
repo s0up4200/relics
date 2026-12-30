@@ -485,11 +485,15 @@ impl Detail {
                 );
             }
             Action::Rate(stars) => {
-                let rating = star_press(item.user_rating, stars);
+                let rating = star_press(item.user_rating.map(Into::into), stars);
                 let call = async move { client.set_rating(&id, rating).await };
                 self.write(
                     call,
-                    move |this| this.item.iter_mut().for_each(|item| item.user_rating = rating.map(Into::into)),
+                    move |this| {
+                        this.item
+                            .iter_mut()
+                            .for_each(|item| item.user_rating = rating.and_then(|r| u64::from(r).try_into().ok()))
+                    },
                     cx,
                 );
             }
@@ -1524,13 +1528,14 @@ pub fn actions(item: &wire::CatalogItemDetail, seasons: &[wire::Season]) -> Vec<
     actions
 }
 
-/// The User rating that a press of a star sends. The star of the current User rating sends no rating, which clears
-/// it. Another star sends its own number.
-pub fn star_press(user_rating: Option<i64>, stars: u8) -> Option<u8> {
-    (user_rating != Some(stars.into())).then_some(stars)
+/// The User rating that a press of a star sends, on the server scale of 1 to 10, where 2 is one star. The star of the
+/// current User rating sends no rating, which clears it. Another star sends its own rating.
+pub fn star_press(user_rating: Option<u64>, stars: u8) -> Option<u8> {
+    let rating = stars * 2;
+    (user_rating != Some(rating.into())).then_some(rating)
 }
 
-/// The text of a hero button. A star is full up to the rating of the Item.
+/// The text of a hero button. A star is full up to the User rating, and a half star shows as a full star.
 pub fn action_label(item: &wire::CatalogItemDetail, action: Action) -> String {
     let state = item.user_state.as_ref();
     let on = |flag: fn(&wire::CatalogItemUserState) -> bool| state.is_some_and(flag);
@@ -1545,7 +1550,7 @@ pub fn action_label(item: &wire::CatalogItemDetail, action: Action) -> String {
         Action::Favorite => "♡ Favorite",
         Action::Watched if on(|s| s.played) => "✓ Watched",
         Action::Watched => "Mark watched",
-        Action::Rate(stars) if item.user_rating.is_some_and(|rating| i64::from(stars) <= rating) => "★",
+        Action::Rate(stars) if item.user_rating.is_some_and(|rating| u64::from(stars) * 2 <= rating.get() + 1) => "★",
         Action::Rate(_) => "☆",
     }
     .to_string()
@@ -1627,7 +1632,13 @@ pub fn apply_mark(
 
 /// The watch state of the Item, with nothing set when the server sent none.
 fn user_state(item: &mut wire::CatalogItemDetail) -> &mut wire::CatalogItemUserState {
-    item.user_state.get_or_insert(wire::CatalogItemUserState { in_watchlist: false, is_favorite: false, played: false })
+    item.user_state.get_or_insert(wire::CatalogItemUserState {
+        in_watchlist: false,
+        is_favorite: false,
+        played: false,
+        unplayed_count: None,
+        watched_count: None,
+    })
 }
 
 /// The watch data of a season or an episode, with nothing watched when the server sent none.
@@ -2012,7 +2023,7 @@ mod tests {
     }
 
     fn card(fields: serde_json::Value) -> wire::CatalogItem {
-        let mut item = json!({"content_id": "x", "type": "movie", "title": "x", "genres": [], "keywords": [], "status": "available"});
+        let mut item = json!({"content_id": "x", "type": "movie", "title": "x", "genres": [], "status": "available"});
         item.as_object_mut().unwrap().extend(fields.as_object().unwrap().clone());
         serde_json::from_value(item).unwrap()
     }
@@ -2531,19 +2542,26 @@ mod tests {
         assert_eq!(labels, ["♡ Favorite", "Mark watched", "☆", "☆", "☆", "☆", "☆"]);
 
         let rated = detail(
-            json!({"user_rating": 3, "user_state": {"played": true, "is_favorite": true, "in_watchlist": false}}),
+            json!({"user_rating": 6, "user_state": {"played": true, "is_favorite": true, "in_watchlist": false}}),
         );
         assert_eq!(actions(&rated, &[]), expected, "a User rating adds no Clear rating action");
         let labels: Vec<_> = actions(&rated, &[]).into_iter().skip(2).map(|a| action_label(&rated, a)).collect();
         assert_eq!(labels, ["♥ Favorite", "✓ Watched", "★", "★", "★", "☆", "☆"]);
+
+        let full_stars = |rating: u64| {
+            let item = detail(json!({ "user_rating": rating }));
+            (1..=5).filter(|&stars| action_label(&item, Action::Rate(stars)) == "★").count()
+        };
+        assert_eq!([1, 2, 7, 9, 10].map(full_stars), [1, 1, 4, 5, 5], "a half star shows as a full star");
     }
 
     #[test]
     fn a_star_press_sets_that_star_and_the_star_of_the_user_rating_clears_it() {
-        assert_eq!(star_press(Some(3), 3), None);
-        assert_eq!(star_press(Some(3), 1), Some(1));
-        assert_eq!(star_press(Some(3), 5), Some(5));
-        assert_eq!((1..=5).map(|stars| star_press(None, stars)).collect::<Vec<_>>(), [1, 2, 3, 4, 5].map(Some));
+        assert_eq!(star_press(Some(6), 3), None);
+        assert_eq!(star_press(Some(6), 1), Some(2));
+        assert_eq!(star_press(Some(6), 5), Some(10));
+        assert_eq!(star_press(Some(5), 3), Some(6), "a press on a half star fills it");
+        assert_eq!((1..=5).map(|stars| star_press(None, stars)).collect::<Vec<_>>(), [2, 4, 6, 8, 10].map(Some));
     }
 
     fn season(fields: serde_json::Value) -> wire::Season {
