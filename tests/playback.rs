@@ -1024,6 +1024,23 @@ fn the_quality_that_plays_needs_no_replan_and_a_recovery_keeps_the_chosen_qualit
 }
 
 #[test]
+fn a_pick_of_auto_after_a_ladder_step_returns_to_the_choice_of_the_server() {
+    let mut session = playing(None);
+    session.step(Input::Position(30.0), at(1));
+    assert_eq!(session.step(Input::PickQuality("auto".into()), at(1)), vec![], "Auto is the choice already");
+    session.step(Input::PickQuality("1080p-medium".into()), at(2));
+    session.step(Input::Replanned(Some(replanned())), at(3));
+    session.step(Input::FileLoaded, at(4));
+    session.step(Input::Position(30.0), at(5));
+    assert_eq!(session.quality(), "1080p-medium");
+    let commands = session.step(Input::PickQuality("auto".into()), at(6));
+    let [Command::Replan(Replan { operation: Operation::QualityChange, quality, .. })] = &commands[..] else {
+        panic!("{commands:?}");
+    };
+    assert_eq!(quality.preference, "auto");
+}
+
+#[test]
 fn a_pick_of_the_step_that_plays_is_the_quality_of_a_later_recovery() {
     let mut session = failed_at(3600.0);
     assert_eq!(session.step(Input::PickQuality("original".into()), at(2)), vec![]);
