@@ -608,7 +608,7 @@ mod tests {
     use serde_json::json;
 
     fn card(fields: serde_json::Value) -> wire::CatalogItem {
-        let mut item = json!({"content_id": "x", "type": "movie", "title": "x", "genres": [], "keywords": [], "status": "available", "year": 2022});
+        let mut item = json!({"content_id": "x", "type": "movie", "title": "x", "genres": [], "status": "available", "year": 2022});
         item.as_object_mut().unwrap().extend(fields.as_object().unwrap().clone());
         serde_json::from_value(item).unwrap()
     }

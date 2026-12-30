@@ -44,6 +44,7 @@ fn decode(name: &str, body: Value) -> Option<Result<(), serde_json::Error>> {
         FeatureStatus,
         FileMarkers,
         FileVersionCollection,
+        HomeLayout,
         LibraryCollectionTab,
         MediaRequest,
         MediaRequestCollection,

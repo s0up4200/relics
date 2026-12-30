@@ -576,6 +576,48 @@
       "body_file": "get_file_markers_ok.json"
     },
     {
+      "name": "get_home_layout_include_items_out_of_range",
+      "operation_id": "getHomeLayout",
+      "scenario": "An include_items above the maximum of 4 is a validation failure naming the parameter.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v2/home/layout?include_items=5",
+        "headers": {
+          "Authorization": "Bearer tok-member",
+          "X-Profile-Id": "p-owner"
+        }
+      },
+      "expected_status": 422,
+      "response_headers": {
+        "Cache-Control": "no-store",
+        "Content-Type": "application/problem+json"
+      },
+      "response_media_type": "application/problem+json",
+      "schema": "#/components/schemas/Problem",
+      "body_file": "get_home_layout_include_items_out_of_range.json"
+    },
+    {
+      "name": "get_home_layout_item_limit_out_of_range",
+      "operation_id": "getHomeLayout",
+      "scenario": "An item_limit above the maximum of 100 is a validation failure naming the parameter.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v2/home/layout?include_items=1&item_limit=101",
+        "headers": {
+          "Authorization": "Bearer tok-member",
+          "X-Profile-Id": "p-owner"
+        }
+      },
+      "expected_status": 422,
+      "response_headers": {
+        "Cache-Control": "no-store",
+        "Content-Type": "application/problem+json"
+      },
+      "response_media_type": "application/problem+json",
+      "schema": "#/components/schemas/Problem",
+      "body_file": "get_home_layout_item_limit_out_of_range.json"
+    },
+    {
       "name": "get_home_layout_ok",
       "operation_id": "getHomeLayout",
       "scenario": "The home page's section layout for the acting profile, without items.",
@@ -593,7 +635,7 @@
         "Content-Type": "application/json"
       },
       "response_media_type": "application/json",
-      "schema": "#/components/schemas/SectionLayout",
+      "schema": "#/components/schemas/HomeLayout",
       "body_file": "get_home_layout_ok.json"
     },
     {
@@ -615,6 +657,90 @@
       "response_media_type": "application/problem+json",
       "schema": "#/components/schemas/Problem",
       "body_file": "get_home_layout_profile_header_required.json"
+    },
+    {
+      "name": "get_home_layout_with_items_ok",
+      "operation_id": "getHomeLayout",
+      "scenario": "The home layout with the cards of its first section, artwork presigned at the requested size.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v2/home/layout?include_items=1&image_size=medium",
+        "headers": {
+          "Authorization": "Bearer tok-member",
+          "X-Profile-Id": "p-owner"
+        }
+      },
+      "expected_status": 200,
+      "response_headers": {
+        "Cache-Control": "no-store",
+        "Content-Type": "application/json"
+      },
+      "response_media_type": "application/json",
+      "schema": "#/components/schemas/HomeLayout",
+      "body_file": "get_home_layout_with_items_ok.json"
+    },
+    {
+      "name": "get_home_section_items_capped_ok",
+      "operation_id": "getHomeSectionItems",
+      "scenario": "A read with item_limit answers at most that many cards, and has_more reports that the section holds more than it answered.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v2/home/sections/continue_watching/items?item_limit=1",
+        "headers": {
+          "Authorization": "Bearer tok-member",
+          "X-Profile-Id": "p-owner"
+        }
+      },
+      "expected_status": 200,
+      "response_headers": {
+        "Cache-Control": "no-store",
+        "Content-Type": "application/json"
+      },
+      "response_media_type": "application/json",
+      "schema": "#/components/schemas/Section",
+      "body_file": "get_home_section_items_capped_ok.json"
+    },
+    {
+      "name": "get_home_section_items_collections_ok",
+      "operation_id": "getHomeSectionItems",
+      "scenario": "A row of collections: its cards are the collections the viewer can see, in collections, with no items; total_count is their number.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v2/home/sections/franchises/items",
+        "headers": {
+          "Authorization": "Bearer tok-member",
+          "X-Profile-Id": "p-owner"
+        }
+      },
+      "expected_status": 200,
+      "response_headers": {
+        "Cache-Control": "no-store",
+        "Content-Type": "application/json"
+      },
+      "response_media_type": "application/json",
+      "schema": "#/components/schemas/Section",
+      "body_file": "get_home_section_items_collections_ok.json"
+    },
+    {
+      "name": "get_home_section_items_item_limit_out_of_range",
+      "operation_id": "getHomeSectionItems",
+      "scenario": "An item_limit above the maximum of 100 is a validation failure naming the parameter.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v2/home/sections/continue_watching/items?item_limit=101",
+        "headers": {
+          "Authorization": "Bearer tok-member",
+          "X-Profile-Id": "p-owner"
+        }
+      },
+      "expected_status": 422,
+      "response_headers": {
+        "Cache-Control": "no-store",
+        "Content-Type": "application/problem+json"
+      },
+      "response_media_type": "application/problem+json",
+      "schema": "#/components/schemas/Problem",
+      "body_file": "get_home_section_items_item_limit_out_of_range.json"
     },
     {
       "name": "get_home_section_items_not_found",
@@ -722,7 +848,7 @@
     {
       "name": "get_library_collections_ok",
       "operation_id": "getLibraryCollections",
-      "scenario": "The library's Collections tab: curated collections in full, their groups, and the viewer's opted-in personal collections.",
+      "scenario": "The library's Collections tab: curated collections in full, their groups, and opted-in personal collections (the viewer's own, plus shared ones from other profiles on the same login).",
       "request": {
         "method": "GET",
         "path": "/api/v2/library/1/collections",
@@ -950,7 +1076,7 @@
       },
       "expected_status": 200,
       "response_headers": {
-        "Cache-Control": "no-cache",
+        "Cache-Control": "private, no-cache",
         "Content-Type": "application/json"
       },
       "response_media_type": "application/json",
@@ -1264,6 +1390,27 @@
       "body_file": "list_home_sections_invalid_image_size.json"
     },
     {
+      "name": "list_home_sections_item_limit_out_of_range",
+      "operation_id": "listHomeSections",
+      "scenario": "An item_limit above the maximum of 100 is a validation failure naming the parameter.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v2/home/sections?item_limit=101",
+        "headers": {
+          "Authorization": "Bearer tok-member",
+          "X-Profile-Id": "p-owner"
+        }
+      },
+      "expected_status": 422,
+      "response_headers": {
+        "Cache-Control": "no-store",
+        "Content-Type": "application/problem+json"
+      },
+      "response_media_type": "application/problem+json",
+      "schema": "#/components/schemas/Problem",
+      "body_file": "list_home_sections_item_limit_out_of_range.json"
+    },
+    {
       "name": "list_home_sections_ok",
       "operation_id": "listHomeSections",
       "scenario": "The home page's sections with their catalog cards, artwork presigned at the requested size.",
@@ -1324,6 +1471,27 @@
       "response_media_type": "application/problem+json",
       "schema": "#/components/schemas/Problem",
       "body_file": "list_library_sections_invalid_image_size.json"
+    },
+    {
+      "name": "list_library_sections_item_limit_out_of_range",
+      "operation_id": "listLibrarySections",
+      "scenario": "An item_limit above the maximum of 100 is a validation failure naming the parameter.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v2/library/1/sections?item_limit=101",
+        "headers": {
+          "Authorization": "Bearer tok-member",
+          "X-Profile-Id": "p-owner"
+        }
+      },
+      "expected_status": 422,
+      "response_headers": {
+        "Cache-Control": "no-store",
+        "Content-Type": "application/problem+json"
+      },
+      "response_media_type": "application/problem+json",
+      "schema": "#/components/schemas/Problem",
+      "body_file": "list_library_sections_item_limit_out_of_range.json"
     },
     {
       "name": "list_library_sections_ok",
@@ -2091,6 +2259,72 @@
       "body_file": "playback_start_opaque_ids.json"
     },
     {
+      "name": "playback_start_tv",
+      "operation_id": "startPlayback",
+      "scenario": "A start after tuning a TV channel: the tuned position, client-owned progress, the tuned file pinned, and origin tv. The plan is the one the same start gets without the label.",
+      "request": {
+        "method": "POST",
+        "path": "/api/v2/playback/start",
+        "headers": {
+          "Authorization": "Bearer tok-member",
+          "X-Profile-Id": "p-owner"
+        },
+        "body": "{\"allow_alternate_versions\":false,\"audio_track_id\":\"file:42:audio:0\",\"audio_track_index\":0,\"client_capabilities\":{\"audio_evidence\":\"exact\",\"codecs_audio\":[\"aac\"],\"codecs_video\":[\"h264\"],\"codecs_video_hardware\":[\"h264\"],\"containers\":[\"mp4\"],\"hdr\":false,\"max_resolution\":\"1080p\",\"video_decode\":[{\"bit_depths\":[8],\"codec\":\"h264\",\"hardware\":true,\"levels\":[41],\"max_bitrate_kbps\":20000,\"max_frame_rate\":60,\"max_height\":1080,\"max_width\":1920,\"profiles\":[\"high\"]}],\"video_evidence\":\"exact\"},\"client_features\":[\"playback_plan_v3\"],\"client_playback_context\":{\"app_version\":\"3.0-test\",\"deliveries\":{\"original_http\":{\"audio_decode_codecs\":[\"aac\"],\"audio_passthrough_codecs\":[],\"auth_header_refresh\":true,\"containers\":[\"mp4\"],\"enabled\":true,\"features\":[],\"subtitles\":{\"ass_styling\":false,\"embedded_bitmap\":false,\"embedded_text\":true,\"font_attachments\":false,\"sidecar_bitmap\":false,\"sidecar_text\":true},\"supported_on_device\":true,\"transformations\":[],\"validated_claims\":[],\"video_codecs\":[\"h264\"]}},\"device\":{\"manufacturer\":\"NVIDIA\",\"model\":\"SHIELD Android TV\",\"os_version\":\"15\",\"platform\":\"android\",\"platform_details\":{\"abis\":\"arm64-v8a\",\"sdk_int\":\"35\"}},\"form_factor\":\"tv\",\"output\":{\"output_context_id\":\"7\"},\"protocol_version\":3},\"file_id\":\"42\",\"installation_id\":\"11111111-1111-4111-8111-111111111111\",\"metered\":false,\"origin\":\"tv\",\"playback_attempt_id\":\"attempt-golden-0001\",\"profile_id\":\"p-owner\",\"progress_persistence\":\"client\",\"protocol_version\":3,\"quality_preference\":\"original\",\"start_position\":812.4,\"subtitle_fidelity_preference\":\"compatible\"}"
+      },
+      "expected_status": 201,
+      "response_headers": {
+        "Cache-Control": "no-store",
+        "Content-Type": "application/json"
+      },
+      "response_media_type": "application/json",
+      "schema": "#/components/schemas/PlaybackDecision",
+      "body_file": "playback_start_tv.json"
+    },
+    {
+      "name": "playback_start_tv_server_progress",
+      "operation_id": "startPlayback",
+      "scenario": "A TV play that would write the channel's position as the title's resume point is refused: origin tv requires progress_persistence client.",
+      "request": {
+        "method": "POST",
+        "path": "/api/v2/playback/start",
+        "headers": {
+          "Authorization": "Bearer tok-member",
+          "X-Profile-Id": "p-owner"
+        },
+        "body": "{\"allow_alternate_versions\":false,\"audio_track_id\":\"file:42:audio:0\",\"audio_track_index\":0,\"client_capabilities\":{\"audio_evidence\":\"exact\",\"codecs_audio\":[\"aac\"],\"codecs_video\":[\"h264\"],\"codecs_video_hardware\":[\"h264\"],\"containers\":[\"mp4\"],\"hdr\":false,\"max_resolution\":\"1080p\",\"video_decode\":[{\"bit_depths\":[8],\"codec\":\"h264\",\"hardware\":true,\"levels\":[41],\"max_bitrate_kbps\":20000,\"max_frame_rate\":60,\"max_height\":1080,\"max_width\":1920,\"profiles\":[\"high\"]}],\"video_evidence\":\"exact\"},\"client_features\":[\"playback_plan_v3\"],\"client_playback_context\":{\"app_version\":\"3.0-test\",\"deliveries\":{\"original_http\":{\"audio_decode_codecs\":[\"aac\"],\"audio_passthrough_codecs\":[],\"auth_header_refresh\":true,\"containers\":[\"mp4\"],\"enabled\":true,\"features\":[],\"subtitles\":{\"ass_styling\":false,\"embedded_bitmap\":false,\"embedded_text\":true,\"font_attachments\":false,\"sidecar_bitmap\":false,\"sidecar_text\":true},\"supported_on_device\":true,\"transformations\":[],\"validated_claims\":[],\"video_codecs\":[\"h264\"]}},\"device\":{\"manufacturer\":\"NVIDIA\",\"model\":\"SHIELD Android TV\",\"os_version\":\"15\",\"platform\":\"android\",\"platform_details\":{\"abis\":\"arm64-v8a\",\"sdk_int\":\"35\"}},\"form_factor\":\"tv\",\"output\":{\"output_context_id\":\"7\"},\"protocol_version\":3},\"file_id\":\"42\",\"installation_id\":\"11111111-1111-4111-8111-111111111111\",\"metered\":false,\"origin\":\"tv\",\"playback_attempt_id\":\"attempt-golden-0001\",\"profile_id\":\"p-owner\",\"progress_persistence\":\"server\",\"protocol_version\":3,\"quality_preference\":\"original\",\"start_position\":812.4,\"subtitle_fidelity_preference\":\"compatible\"}"
+      },
+      "expected_status": 422,
+      "response_headers": {
+        "Cache-Control": "no-store",
+        "Content-Type": "application/problem+json"
+      },
+      "response_media_type": "application/problem+json",
+      "schema": "#/components/schemas/Problem",
+      "body_file": "playback_start_tv_server_progress.json"
+    },
+    {
+      "name": "playback_start_unknown_origin",
+      "operation_id": "startPlayback",
+      "scenario": "An origin the server does not know is a validation failure naming the member.",
+      "request": {
+        "method": "POST",
+        "path": "/api/v2/playback/start",
+        "headers": {
+          "Authorization": "Bearer tok-member",
+          "X-Profile-Id": "p-owner"
+        },
+        "body": "{\"allow_alternate_versions\":false,\"audio_track_id\":\"file:42:audio:0\",\"audio_track_index\":0,\"client_capabilities\":{\"audio_evidence\":\"exact\",\"codecs_audio\":[\"aac\"],\"codecs_video\":[\"h264\"],\"codecs_video_hardware\":[\"h264\"],\"containers\":[\"mp4\"],\"hdr\":false,\"max_resolution\":\"1080p\",\"video_decode\":[{\"bit_depths\":[8],\"codec\":\"h264\",\"hardware\":true,\"levels\":[41],\"max_bitrate_kbps\":20000,\"max_frame_rate\":60,\"max_height\":1080,\"max_width\":1920,\"profiles\":[\"high\"]}],\"video_evidence\":\"exact\"},\"client_features\":[\"playback_plan_v3\"],\"client_playback_context\":{\"app_version\":\"3.0-test\",\"deliveries\":{\"original_http\":{\"audio_decode_codecs\":[\"aac\"],\"audio_passthrough_codecs\":[],\"auth_header_refresh\":true,\"containers\":[\"mp4\"],\"enabled\":true,\"features\":[],\"subtitles\":{\"ass_styling\":false,\"embedded_bitmap\":false,\"embedded_text\":true,\"font_attachments\":false,\"sidecar_bitmap\":false,\"sidecar_text\":true},\"supported_on_device\":true,\"transformations\":[],\"validated_claims\":[],\"video_codecs\":[\"h264\"]}},\"device\":{\"manufacturer\":\"NVIDIA\",\"model\":\"SHIELD Android TV\",\"os_version\":\"15\",\"platform\":\"android\",\"platform_details\":{\"abis\":\"arm64-v8a\",\"sdk_int\":\"35\"}},\"form_factor\":\"tv\",\"output\":{\"output_context_id\":\"7\"},\"protocol_version\":3},\"file_id\":\"42\",\"installation_id\":\"11111111-1111-4111-8111-111111111111\",\"metered\":false,\"origin\":\"cinema\",\"playback_attempt_id\":\"attempt-golden-0001\",\"profile_id\":\"p-owner\",\"progress_persistence\":\"client\",\"protocol_version\":3,\"quality_preference\":\"original\",\"start_position\":812.4,\"subtitle_fidelity_preference\":\"compatible\"}"
+      },
+      "expected_status": 422,
+      "response_headers": {
+        "Cache-Control": "no-store",
+        "Content-Type": "application/problem+json"
+      },
+      "response_media_type": "application/problem+json",
+      "schema": "#/components/schemas/Problem",
+      "body_file": "playback_start_unknown_origin.json"
+    },
+    {
       "name": "playback_stop_completed",
       "operation_id": "stopPlayback",
       "scenario": "The first stop of a session applies the optional final sample and returns the stored receipt.",
@@ -2133,6 +2367,24 @@
       "response_media_type": "application/json",
       "schema": "#/components/schemas/PlaybackMutation",
       "body_file": "playback_stop_replayed.json"
+    },
+    {
+      "name": "poll_device_login_binding_mismatch",
+      "operation_id": "pollDeviceLogin",
+      "scenario": "A poll of a bound request without the secret its binding was made from: 403 under the domain's own type, and the request is left as it was.",
+      "request": {
+        "method": "POST",
+        "path": "/api/v2/auth/device/poll",
+        "body": "{\"device_code\":\"dev-bound\"}"
+      },
+      "expected_status": 403,
+      "response_headers": {
+        "Cache-Control": "no-store",
+        "Content-Type": "application/problem+json"
+      },
+      "response_media_type": "application/problem+json",
+      "schema": "#/components/schemas/Problem",
+      "body_file": "poll_device_login_binding_mismatch.json"
     },
     {
       "name": "poll_device_login_device_code_required",
@@ -2187,6 +2439,25 @@
       "response_media_type": "application/json",
       "schema": "#/components/schemas/DeviceLoginPoll",
       "body_file": "poll_device_login_opened.json"
+    },
+    {
+      "name": "poll_device_login_preapproval_rate_limited",
+      "operation_id": "pollDeviceLogin",
+      "scenario": "A wrong secret for a sign-in approved in advance, after too many wrong secrets for its device code, waits out the lock. The right secret is never refused by it.",
+      "request": {
+        "method": "POST",
+        "path": "/api/v2/auth/device/poll",
+        "body": "{\"device_code\":\"dev-locked\",\"binding_secret\":\"BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB\"}"
+      },
+      "expected_status": 429,
+      "response_headers": {
+        "Cache-Control": "no-store",
+        "Content-Type": "application/problem+json",
+        "Retry-After": "900"
+      },
+      "response_media_type": "application/problem+json",
+      "schema": "#/components/schemas/Problem",
+      "body_file": "poll_device_login_preapproval_rate_limited.json"
     },
     {
       "name": "precondition_failed",
@@ -2472,7 +2743,7 @@
     {
       "name": "set_rating_out_of_range",
       "operation_id": "setRating",
-      "scenario": "A rating outside 1 to 5 is a validation failure naming the member.",
+      "scenario": "A rating outside 1 to 10 is a validation failure naming the member.",
       "request": {
         "method": "PUT",
         "path": "/api/v2/ratings/movie:new",
@@ -2480,7 +2751,7 @@
           "Authorization": "Bearer tok-member",
           "X-Profile-Id": "p-owner"
         },
-        "body": "{\"rating\":6}"
+        "body": "{\"rating\":11}"
       },
       "expected_status": 422,
       "response_headers": {

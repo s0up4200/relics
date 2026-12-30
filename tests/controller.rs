@@ -284,7 +284,12 @@ impl Server {
             ("POST", "playback/start") => {
                 let mut starts = self.starts.lock().unwrap();
                 *starts += 1;
-                json(200, common::fixture("playback_start_opaque_ids.json").replace(SESSION, &session(*starts)))
+                let body = common::fixture("playback_start_opaque_ids.json").replace(SESSION, &session(*starts));
+                let mut body: Value = serde_json::from_str(&body).unwrap();
+                // A server before Silo #2624 lists the source step.
+                body["playback_plan"]["available_qualities"] =
+                    json!([{ "label": "original", "preserves_source": true }]);
+                json(200, body.to_string())
             }
             ("GET", "markers/files/120") => json(200, markers()),
             ("GET", "catalog/series/series:severance/seasons/1/episodes") => ok("list_catalog_item_episodes_ok.json"),

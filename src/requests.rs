@@ -29,6 +29,7 @@ pub fn to_add(page: wire::RequestMediaPage) -> Vec<wire::RequestMediaResult> {
 pub fn create(result: &wire::RequestMediaResult) -> Option<wire::MediaRequestCreate> {
     Some(wire::MediaRequestCreate {
         backdrop_path: result.backdrop_path.clone(),
+        catalog_season_id: None,
         imdb_id: None,
         media_type: result.media_type.clone(),
         overview: result.overview.clone(),

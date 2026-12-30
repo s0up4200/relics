@@ -466,7 +466,7 @@ fn the_sort_menu_has_a_field_section_and_an_order_section() {
 fn page(titles: &[&str], next: Option<&str>) -> relics::api::wire::CatalogBrowseCollection {
     let items: Vec<_> = titles
         .iter()
-        .map(|t| json!({"content_id": t, "type": "movie", "title": t, "genres": [], "keywords": [], "status": "matched"}))
+        .map(|t| json!({"content_id": t, "type": "movie", "title": t, "genres": [], "status": "matched"}))
         .collect();
     let page = match next {
         Some(next) => json!({"has_more": true, "next_cursor": next}),

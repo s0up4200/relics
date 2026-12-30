@@ -37,7 +37,7 @@ fn favorite_rating_and_watched_set_and_clear_the_state_of_an_item() {
     let (client, seen) = fake(|_| no_content());
     block_on(client.set_favorite("movie:heat-1995", true)).unwrap();
     block_on(client.set_favorite("movie:heat-1995", false)).unwrap();
-    block_on(client.set_rating("movie:heat-1995", Some(4))).unwrap();
+    block_on(client.set_rating("movie:heat-1995", Some(8))).unwrap();
     block_on(client.set_rating("movie:heat-1995", None)).unwrap();
     block_on(client.set_watched("season:severance-1", true)).unwrap();
     block_on(client.set_watched("season:severance-1", false)).unwrap();
@@ -50,7 +50,7 @@ fn favorite_rating_and_watched_set_and_clear_the_state_of_an_item() {
         ("DELETE", "watched/season:severance-1"),
     ];
     assert_eq!(calls(&seen), expected.map(|(m, p)| (m.to_string(), p.to_string())));
-    assert_eq!(body(&seen.lock().unwrap()[2]), value!({ "rating": 4 }));
+    assert_eq!(body(&seen.lock().unwrap()[2]), value!({ "rating": 8 }));
 }
 
 #[test]

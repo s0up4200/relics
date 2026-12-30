@@ -51,7 +51,7 @@ fn client() -> (Arc<relics::api::Client>, Log) {
         "catalog/people" if request.path.contains("q=person") => json(200, r#"{"items":[{"id":"7","name":"Test Person"}]}"#.into()),
         "catalog/people/7" => json(200, r#"{"id":"7","name":"Test Person"}"#.into()),
         "catalog/people" => json(200, r#"{"items":[]}"#.into()),
-        "catalog/query" if request.body.contains("\"q\":\"item\"") => json(200, r#"{"items":[{"content_id":"test-item","type":"movie","title":"Test Item","genres":[],"keywords":[],"status":"matched"}],"total":1,"total_exact":true,"window_cursor":"test","page":{"has_more":false}}"#.into()),
+        "catalog/query" if request.body.contains("\"q\":\"item\"") => json(200, r#"{"items":[{"content_id":"test-item","type":"movie","title":"Test Item","genres":[],"status":"matched"}],"total":1,"total_exact":true,"window_cursor":"test","page":{"has_more":false}}"#.into()),
         "catalog/query" => json(200, r#"{"items":[],"total":0,"total_exact":true,"window_cursor":"test","page":{"has_more":false}}"#.into()),
         _ => not_found(),
     }

@@ -525,6 +525,7 @@ impl Client {
         &self,
         image_size: impl Fn(&wire::SectionLayoutEntry) -> Rung,
     ) -> Result<Vec<HomeSection>, Error> {
+        // `HomeLayout` also has `included_sections`, which Relics does not ask for and an older server does not send.
         let layout: wire::SectionLayout = self.call(Method::GET, "home/layout", None).await?;
         crate::startup::mark("home-layout");
         let smallest = layout.sections.iter().map(&image_size).min().unwrap_or(Rung::Small);
@@ -1151,11 +1152,11 @@ impl Client {
         self.call(method, &format!("favorites/{item_id}"), None).await
     }
 
-    /// Gives the Item 1 to 5 stars, or clears the rating with `None`.
-    pub async fn set_rating(&self, item_id: &str, stars: Option<u8>) -> Result<(), Error> {
+    /// Sets the User rating of the Item, from 1 to 10 where 2 is one star, or clears it with `None`.
+    pub async fn set_rating(&self, item_id: &str, rating: Option<u8>) -> Result<(), Error> {
         let path = format!("ratings/{item_id}");
-        match stars {
-            Some(stars) => self.call(Method::PUT, &path, Some(serde_json::json!({ "rating": stars }))).await,
+        match rating {
+            Some(rating) => self.call(Method::PUT, &path, Some(serde_json::json!({ "rating": rating }))).await,
             None => self.call(Method::DELETE, &path, None).await,
         }
     }

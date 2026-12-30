@@ -4,9 +4,11 @@
 Usage: scripts/gen-api-types.py [SILO_SERVER_CHECKOUT]   (default: $SILO_SERVER or ~/github/oss/silo-server)
 
 The script keeps only the schemas that the operations in api/operations.txt reach.
-It removes `additionalProperties: false` and every `enum`, so that an unknown field
-or enum value from a newer server still decodes. Then it runs typify 0.8.0
-(`cargo install cargo-typify@0.8.0 --locked`). Run it by hand and commit the result.
+It removes `additionalProperties: false`, every `enum` and `pattern`, and the `date`
+format, so that an unknown field or an unexpected string still decodes. It leaves out
+the fields in UNREAD, so that a server that does not send them still decodes. Then it
+runs typify 0.8.0 (`cargo install cargo-typify@0.8.0 --locked`).
+Run it by hand and commit the result.
 """
 
 import json
@@ -21,7 +23,19 @@ REPO = Path(__file__).resolve().parent.parent
 SERVER = Path(sys.argv[1] if len(sys.argv) > 1 else os.environ.get("SILO_SERVER", "~/github/oss/silo-server")).expanduser()
 OUT = REPO / "src/api/wire.rs"
 PREFIX = "#/components/schemas/"
-DROP_KEYS = {"enum", "examples", "patternDescription"}
+DROP_KEYS = {"enum", "examples", "pattern", "patternDescription"}
+# Required fields that Relics does not read and that an older server does not send.
+UNREAD = {
+    "CatalogItemUserState": {"not_interested"},
+    "DeviceLoginCapability": {"jellyfin_quick_connect", "preapprove", "session_binding"},
+    "FeatureStatus": {"discover_rows_supported", "remove_failed_supported"},
+    "OAuthHandshakeCapabilitiesOutputBody": {"stable_callback"},
+    "PlaybackPlan": {"media_transport"},
+    "Profile": {"excluded_tags", "requests_allowed", "sync_id"},
+    "ProfileCollection": {"excluded_tags_supported", "farm_avatars_supported", "requests_allowed_supported"},
+    "SettingsContractCapabilities": {"supports_device_rename", "supports_overlay_images"},
+    "UserLibrary": {"box_sets_enabled"},
+}
 
 
 def refs(node):
@@ -40,7 +54,8 @@ def lenient(node):
     if isinstance(node, dict):
         out = {}
         for key, value in node.items():
-            if key in DROP_KEYS or (key == "additionalProperties" and value is False):
+            if (key in DROP_KEYS or (key == "additionalProperties" and value is False)
+                    or (key == "format" and value == "date")):
                 continue
             if key == "$ref" and isinstance(value, str) and value.startswith(PREFIX):
                 value = "#/$defs/" + value[len(PREFIX):]
@@ -71,6 +86,10 @@ def main():
         sys.exit(f"operations not in openapi.json: {sorted(wanted - found)}")
 
     schemas = spec["components"]["schemas"]
+    for name, fields in UNREAD.items():
+        for field in fields:
+            del schemas[name]["properties"][field]
+            schemas[name]["required"].remove(field)
     keep, stack = set(), list(roots)
     while stack:
         name = stack.pop()
