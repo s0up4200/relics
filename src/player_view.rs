@@ -1160,6 +1160,7 @@ mod tests {
         let lowered = plan(json!({"available_qualities": ladder, "active_quality": "720p-low"}));
         assert_eq!(list(&lowered, "auto"), rows([true, false, false]), "Auto stays the choice when it transcodes");
         assert_eq!(list(&lowered, "1080p"), rows([false, false, true]), "the server names the step");
+        assert_eq!(list(&lowered, "1080p-medium"), rows([false, false, true]), "the server plays less than the pick");
         let none = plan(json!({"delivery": "original_http", "available_qualities": []}));
         assert_eq!(list(&none, "auto"), [("Auto".to_string(), true)]);
 

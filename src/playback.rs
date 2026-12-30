@@ -84,8 +84,8 @@ pub struct Quality {
 
 /// The step of the Quality ladder that plays in `plan`, for the quality preference `quality` of the session.
 ///
-/// - A step with the label of the preference plays.
-/// - Else the step that the server names in the plan plays.
+/// - The step that the server names in the plan plays. It can be lower than the preference, for example under a cap.
+/// - Else a step with the label of the preference plays.
 /// - Else, when the server keeps the source video, the source step plays.
 /// - Else the step at the bitrate of the transcode plays. When two steps have that bitrate, the step at the height
 ///   of the transcode plays. With `auto` or a plain resolution, the server encodes at the bitrate of the Medium step
@@ -102,10 +102,8 @@ pub fn readahead(plan: &wire::PlaybackPlan) -> u64 {
 
 pub fn current_step<'a>(plan: &'a wire::PlaybackPlan, quality: &str) -> Option<&'a wire::AvailableQualityV3> {
     let steps = &plan.available_qualities;
-    if let Some(step) = steps.iter().find(|step| step.label == quality) {
-        return Some(step);
-    }
-    if let Some(step) = steps.iter().find(|step| plan.active_quality.as_ref() == Some(&step.label)) {
+    let labelled = |label: &str| steps.iter().find(|step| step.label == label);
+    if let Some(step) = plan.active_quality.as_deref().and_then(labelled).or_else(|| labelled(quality)) {
         return Some(step);
     }
     if Delivery::from(plan.delivery.clone()) != Delivery::ServerTranscodeHls {

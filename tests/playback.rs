@@ -1029,7 +1029,13 @@ fn a_pick_of_auto_after_a_ladder_step_returns_to_the_choice_of_the_server() {
     session.step(Input::Position(30.0), at(1));
     assert_eq!(session.step(Input::PickQuality("auto".into()), at(1)), vec![], "Auto is the choice already");
     session.step(Input::PickQuality("1080p-medium".into()), at(2));
-    session.step(Input::Replanned(Some(replanned())), at(3));
+    // The ladder of a server since Silo #2624: no source step.
+    let mut lowered = replanned();
+    let Decision::Playable { plan, .. } = &mut lowered else { unreachable!() };
+    plan.available_qualities =
+        serde_json::from_value(serde_json::json!([{ "label": "1080p-medium", "preserves_source": false }])).unwrap();
+    plan.active_quality = Some("1080p-medium".into());
+    session.step(Input::Replanned(Some(lowered)), at(3));
     session.step(Input::FileLoaded, at(4));
     session.step(Input::Position(30.0), at(5));
     assert_eq!(session.quality(), "1080p-medium");
