@@ -142,7 +142,6 @@ impl Fake {
             false => ("../own/playback_start_transcode.json", "rig/media/hls/index.m3u8"),
         };
         let steps = json!([
-            {"label": "original", "display_name": "Original", "height": 180, "bitrate_kbps": 60, "preserves_source": true},
             {"label": "1080p-medium", "display_name": "1080p Medium", "height": 1080, "bitrate_kbps": 6000, "preserves_source": false},
             {"label": "720p-low", "display_name": "720p Low", "height": 720, "bitrate_kbps": 1500, "preserves_source": false},
         ]);
@@ -173,8 +172,9 @@ impl Fake {
         }
         plan["source"]["duration_seconds"] = VIDEO_SECONDS.into();
         if !original {
-            let step = steps.as_array().unwrap().iter().skip(1).find(|step| step["label"] == quality);
-            let step = step.unwrap_or(&steps[1]);
+            let step = steps.as_array().unwrap().iter().find(|step| step["label"] == quality);
+            let step = step.unwrap_or(&steps[0]);
+            plan["active_quality"] = step["label"].clone();
             plan["effective_recipe"]["height"] = step["height"].clone();
             plan["effective_recipe"]["bitrate_kbps"] = step["bitrate_kbps"].clone();
         }

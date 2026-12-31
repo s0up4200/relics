@@ -100,9 +100,9 @@ The Home page of the fake has one Item, Heat. Send the `p` key to the window, as
 The plan depends on the `playback.preferred_quality` Server setting:
 
 - With no value, `auto`, or `original`, the fake gives the Original file, `sample.mp4`.
-- With another value, the fake gives a transcode plan, the HLS copy of the video. The plan has the Quality ladder steps `original`, `1080p-medium`, and `720p-low`. A value that is the label of a transcode step plays that step. Each other value plays `1080p-medium`.
+- With another value, the fake gives a transcode plan, the HLS copy of the video. The Quality ladder steps are `1080p-medium` and `720p-low`. A value that is the label of a transcode step plays that step. Each other value plays `1080p-medium`.
 
-To get a transcode plan, store the setting and send its event, as "Change the Server" says, with the value `1080p`. A Quality ladder pick in the Player view (the `v` key) asks the fake for a new plan of the picked step.
+To get a transcode plan, store the setting and send its event, as "Change the Server" says, with the value `1080p`. A Quality ladder pick in the Player view (the `v` key) asks the fake for a new plan of the picked step. Like a current Silo server, the fake lists no source step, so the pick Auto returns to the Original file.
 
 Each request of mpv for the video adds a line to `$S/rig.log`, for example `rig: GET /rig/media/hls/index.m3u8 -> 206`.
 

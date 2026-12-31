@@ -22,7 +22,7 @@ use crate::click::Clickable as _;
 use crate::filter_panel::bar_pill;
 use crate::keys::Key;
 use crate::playback::tracks::{Kind, Track};
-use crate::playback::{Input, subtitles};
+use crate::playback::{AUTO, Input, subtitles};
 use crate::player::Controller;
 use crate::video::Surface;
 use crate::{artwork, detail};
@@ -874,9 +874,9 @@ pub fn subtitle_rows(tracks: &[Track], plan: Option<&wire::PlaybackPlan>) -> Vec
     rows
 }
 
-/// The rows of the Quality list: the file versions when the Item has more than one, then the steps of the
-/// Quality ladder, also when the plan offers only one. A pick of a version sends its file id, a pick of a step its
-/// label.
+/// The rows of the Quality list: the file versions when the Item has more than one, then Auto when the
+/// server lists no source step, then the steps of the Quality ladder, also when the plan offers only one. A pick of a
+/// version sends its file id, a pick of Auto or of a step its label.
 pub fn quality_rows(versions: &[wire::FileVersion], plan: &wire::PlaybackPlan, quality: &str) -> Vec<(Pick, Choice)> {
     // A single step shows too, so that the list tells what plays. The Version tag tells a version from a step.
     let versions = versions.iter().filter(|_| versions.len() > 1).map(|version| {
@@ -888,17 +888,22 @@ pub fn quality_rows(versions: &[wire::FileVersion], plan: &wire::PlaybackPlan, q
         };
         (Pick::Version(version.file_id.to_string()), row)
     });
-    let current = crate::playback::current_step(plan, quality);
+    let current = crate::playback::current_quality(plan, quality);
+    let auto = crate::playback::offers_auto(plan).then(|| {
+        let row =
+            Choice { label: "Auto".into(), detail: String::new(), tags: Vec::new(), current: current == Some(AUTO) };
+        (Pick::Quality(AUTO.into()), row)
+    });
     let steps = plan.available_qualities.iter().map(|step| {
         let row = Choice {
             label: step_name(step),
             detail: step.bitrate_kbps.map(bitrate).unwrap_or_default(),
             tags: Vec::new(),
-            current: current.is_some_and(|current| current.label == step.label),
+            current: current == Some(step.label.as_str()),
         };
         (Pick::Quality(step.label.clone()), row)
     });
-    versions.chain(steps).collect()
+    versions.chain(auto).chain(steps).collect()
 }
 
 /// The rows of the Chapters list. `offset` is the source time where player time starts, and `position` the
@@ -972,7 +977,10 @@ pub fn info_rows(
     let file = version.and_then(|v| v.file_name.clone().or_else(|| v.file_path.clone())).unwrap_or_default();
     let container = source.container.clone().or_else(|| version.map(|v| v.container.clone()));
     let size = version.map(|v| detail::file_size(v.file_size)).unwrap_or_default();
-    let step = crate::playback::current_step(plan, quality).map(step_name);
+    let step = match crate::playback::current_quality(plan, quality) {
+        Some(AUTO) => Some("Auto".to_string()),
+        _ => crate::playback::current_step(plan, quality).map(step_name),
+    };
     let source_bitrate = source.bitrate_kbps.or(version.map(|v| v.bitrate)).filter(|kbps| *kbps > 0);
     let rows = [
         ("File", vec![file]),
@@ -1128,6 +1136,37 @@ mod tests {
         assert_eq!(marked(&transcode(1500, 480), "auto"), ["480p"], "the height decides between equal bitrates");
         assert_eq!(marked(&transcode(4321, 1080), "auto"), Vec::<String>::new(), "a bitrate of no step");
         assert_eq!(marked(&transcode(6000, 1080), "720p-low"), ["720p-low"], "a pick of the ladder");
+    }
+
+    #[test]
+    fn the_quality_list_offers_auto_when_the_server_lists_no_source_step() {
+        let ladder = json!([
+            {"label": "1080p-medium", "display_name": "1080p Medium", "bitrate_kbps": 6000, "height": 1080, "preserves_source": false},
+            {"label": "720p-low", "display_name": "720p Low", "bitrate_kbps": 1500, "height": 720, "preserves_source": false},
+        ]);
+        let list = |plan: &wire::PlaybackPlan, quality| -> Vec<(String, bool)> {
+            quality_rows(&[], plan, quality).into_iter().map(|(_, row)| (row.label, row.current)).collect()
+        };
+        let rows = |current: [bool; 3]| {
+            let labels = ["Auto", "1080p Medium", "720p Low"];
+            labels.into_iter().map(String::from).zip(current).collect::<Vec<_>>()
+        };
+        let direct = plan(json!({"delivery": "original_http", "available_qualities": ladder}));
+        assert_eq!(quality_rows(&[], &direct, "auto")[0].0, Pick::Quality("auto".into()));
+        assert_eq!(list(&direct, "auto"), rows([true, false, false]));
+        assert_eq!(list(&direct, "original"), rows([true, false, false]), "such a server reads it as Auto");
+        assert_eq!(list(&direct, "720p-low"), rows([false, false, true]));
+        assert_eq!(list(&direct, "2160p"), rows([false; 3]), "the source plays, but the choice is not Auto");
+        let lowered = plan(json!({"available_qualities": ladder, "active_quality": "720p-low"}));
+        assert_eq!(list(&lowered, "auto"), rows([true, false, false]), "Auto stays the choice when it transcodes");
+        assert_eq!(list(&lowered, "1080p"), rows([false, false, true]), "the server names the step");
+        assert_eq!(list(&lowered, "1080p-medium"), rows([false, false, true]), "the server plays less than the pick");
+        let none = plan(json!({"delivery": "original_http", "available_qualities": []}));
+        assert_eq!(list(&none, "auto"), [("Auto".to_string(), true)]);
+
+        let info = |quality| info_rows(&direct, None, quality).into_iter().find(|(label, _)| *label == "Quality");
+        assert_eq!(info("original"), Some(("Quality", "Auto".to_string())));
+        assert_eq!(info("720p-low"), Some(("Quality", "720p Low".to_string())));
     }
 
     #[test]

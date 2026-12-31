@@ -84,13 +84,14 @@ pub struct Quality {
 
 /// The step of the Quality ladder that plays in `plan`, for the quality preference `quality` of the session.
 ///
-/// - A step with the label of the preference plays.
+/// - The step that the server names in the plan plays. It can be lower than the preference, for example under a cap.
+/// - Else a step with the label of the preference plays.
 /// - Else, when the server keeps the source video, the source step plays.
 /// - Else the step at the bitrate of the transcode plays. When two steps have that bitrate, the step at the height
 ///   of the transcode plays. With `auto` or a plain resolution, the server encodes at the bitrate of the Medium step
 ///   of the resolution.
 // ponytail: an exact bitrate match. Under a bitrate cap the server encodes below each step, so no step is marked.
-// Read a step label from the plan when the server sends one.
+// A server that sends `active_quality` names the step itself.
 pub fn readahead(plan: &wire::PlaybackPlan) -> u64 {
     const SECONDS: u64 = 30;
     const LEAST: u64 = 32 * 1024 * 1024;
@@ -101,7 +102,8 @@ pub fn readahead(plan: &wire::PlaybackPlan) -> u64 {
 
 pub fn current_step<'a>(plan: &'a wire::PlaybackPlan, quality: &str) -> Option<&'a wire::AvailableQualityV3> {
     let steps = &plan.available_qualities;
-    if let Some(step) = steps.iter().find(|step| step.label == quality) {
+    let labelled = |label: &str| steps.iter().find(|step| step.label == label);
+    if let Some(step) = plan.active_quality.as_deref().and_then(labelled).or_else(|| labelled(quality)) {
         return Some(step);
     }
     if Delivery::from(plan.delivery.clone()) != Delivery::ServerTranscodeHls {
@@ -114,6 +116,25 @@ pub fn current_step<'a>(plan: &'a wire::PlaybackPlan, quality: &str) -> Option<&
             .filter(|s| !s.preserves_source && delivered.bitrate_kbps.is_some_and(|b| s.bitrate_kbps == Some(b)))
     };
     at_bitrate().find(|step| step.height == delivered.height).or_else(|| at_bitrate().next())
+}
+
+/// The quality preference that lets the server choose. It plays the source when the device and the bitrate cap allow.
+pub const AUTO: &str = "auto";
+
+/// Whether the Quality list offers Auto. A server that lists no source step returns to the source through Auto
+/// (Silo #2624). An older server lists the source step.
+pub fn offers_auto(plan: &wire::PlaybackPlan) -> bool {
+    !plan.available_qualities.iter().any(|step| step.preserves_source)
+}
+
+/// The label of the Quality list row that is current: Auto while the session leaves the choice to the server, else
+/// the step that plays.
+pub fn current_quality<'a>(plan: &'a wire::PlaybackPlan, quality: &str) -> Option<&'a str> {
+    // Such a server reads `original` as Auto.
+    if offers_auto(plan) && matches!(quality, AUTO | "original") {
+        return Some(AUTO);
+    }
+    current_step(plan, quality).map(|step| step.label.as_str())
 }
 
 /// Why the app asks for a new plan.
@@ -772,11 +793,11 @@ impl Session {
                 let Some(plan) = &self.plan else {
                     return Vec::new();
                 };
-                let plays = current_step(&plan.wire, &self.quality).is_some_and(|step| step.label == label);
+                let plays = current_quality(&plan.wire, &self.quality) == Some(label.as_str());
                 if self.changing.is_some() || self.chain != Chain::Healthy {
                     return Vec::new();
                 }
-                // The step plays already, so it needs no replan. A later recovery still asks for it.
+                // The row is current already, so it needs no replan. A later recovery still asks for it.
                 if plays {
                     self.quality = label;
                     return Vec::new();

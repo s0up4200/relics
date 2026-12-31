@@ -205,5 +205,5 @@ The list on the detail page where the user picks which file version of an Item p
 _Avoid_: quality picker
 
 **Quality ladder**:
-The lower-bitrate renditions of the file version that plays. The user picks a step to play with less bandwidth.
+The lower-bitrate renditions of the file version that plays. The user picks a step to play with less bandwidth, or Auto to let the Server choose. Auto plays the source when it can.
 _Avoid_: version
